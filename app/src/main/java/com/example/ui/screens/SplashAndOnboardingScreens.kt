@@ -4,9 +4,19 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +38,18 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,8 +64,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -57,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.TaskFlowBrandMark
+import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
@@ -65,8 +86,18 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-    val scale = remember { Animatable(0.75f) }
+    val scale = remember { Animatable(0.76f) }
     val alpha = remember { Animatable(0f) }
+    val pulse = rememberInfiniteTransition(label = "splashPulse")
+    val haloScale by pulse.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.24f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "haloScale"
+    )
 
     LaunchedEffect(Unit) {
         launch { scale.animateTo(1f, tween(550, easing = FastOutSlowInEasing)) }
@@ -80,33 +111,57 @@ fun SplashScreen(onFinished: () -> Unit) {
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    colors = listOf(Color(0xFF0F2557), RoyalBlue, ElectricBlue, SkyBlue)
+                    colors = listOf(Color(0xFF06112B), DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.06f),
+                radius = size.minDimension * 0.55f,
+                center = Offset(size.width * 0.88f, size.height * 0.14f)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.05f),
+                radius = size.minDimension * 0.45f,
+                center = Offset(size.width * 0.12f, size.height * 0.88f)
+            )
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.scale(scale.value).alpha(alpha.value)
         ) {
-            TaskFlowBrandMark(sizeDp = 96)
-            Spacer(modifier = Modifier.height(20.dp))
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(134.dp)
+                        .scale(haloScale)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                )
+                TaskFlowBrandMark(sizeDp = 96)
+            }
+            Spacer(modifier = Modifier.height(22.dp))
             Text(
                 text = "TaskFlow",
                 style = MaterialTheme.typography.displayLarge,
+                fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "Plan. Organise. Achieve.",
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.85f)
+                color = Color.White.copy(alpha = 0.88f)
             )
         }
     }
 }
 
 private data class OnboardingPage(
+    val badge: String,
+    val badgeIcon: ImageVector,
     val title: String,
     val description: String,
     val imageRes: Int
@@ -119,18 +174,24 @@ fun OnboardingScreen(
     val pages = remember {
         listOf(
             OnboardingPage(
+                badge = "All-in-One Workspace",
+                badgeIcon = Icons.Rounded.CheckCircle,
                 title = "Everything in One Flow",
-                description = "Manage reminders, tasks, alarms, notes, and your smart calendar inside one clean workspace.",
+                description = "Manage reminders, tasks, alarms, notes, and your smart calendar inside one calm, structured workspace.",
                 imageRes = R.drawable.img_onboarding_organize
             ),
             OnboardingPage(
+                badge = "Voice & Chat AI",
+                badgeIcon = Icons.Rounded.AutoAwesome,
                 title = "Smart AI Voice Assistant",
-                description = "Speak or type natural commands to set reminders, create tasks, or start timers in seconds.",
+                description = "Speak or type natural commands in English or Hindi to set reminders, add tasks, or start timers in seconds.",
                 imageRes = R.drawable.img_onboarding_assistant
             ),
             OnboardingPage(
+                badge = "Deep Focus & Habits",
+                badgeIcon = Icons.Rounded.Timer,
                 title = "Build Habits & Deep Focus",
-                description = "Stay consistent with habit streaks, Pomodoro focus sessions, live weather, and productivity reports.",
+                description = "Stay consistent with habit streaks, Pomodoro focus sessions, live Indian weather, and insightful reports.",
                 imageRes = R.drawable.img_onboarding_focus
             )
         )
@@ -156,7 +217,7 @@ fun OnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFEFF6FF))
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 24.dp, vertical = 16.dp)
@@ -167,13 +228,22 @@ fun OnboardingScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TaskFlowBrandMark(sizeDp = 32)
-                Spacer(Modifier.width(8.dp))
-                Text("TaskFlow", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0F172A))
+                TaskFlowBrandMark(sizeDp = 34)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "TaskFlow",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
             if (pagerState.currentPage < pages.lastIndex) {
                 TextButton(onClick = { finishFlow() }) {
-                    Text("Skip", color = Color(0xFF1D4ED8))
+                    Text(
+                        "Skip",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -188,27 +258,59 @@ fun OnboardingScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Image(
-                    painter = painterResource(page.imageRes),
-                    contentDescription = page.title,
-                    contentScale = ContentScale.Crop,
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(270.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                )
-                Spacer(modifier = Modifier.height(28.dp))
+                        .height(272.dp)
+                ) {
+                    Image(
+                        painter = painterResource(page.imageRes),
+                        contentDescription = page.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.height(22.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            page.badgeIcon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            page.badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = page.title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = Color(0xFF0F172A),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = page.description,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color(0xFF52627A),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 if (index == pages.lastIndex) {
@@ -220,12 +322,10 @@ fun OnboardingScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ElectricBlue,
-                            unfocusedBorderColor = Color(0xFFCBD5E1),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            focusedTextColor = Color(0xFF0F172A),
-                            unfocusedTextColor = Color(0xFF0F172A)
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
                         ),
                         modifier = Modifier.fillMaxWidth().testTag("onboarding_name_input")
                     )
@@ -234,18 +334,28 @@ fun OnboardingScreen(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-            horizontalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             repeat(pages.size) { i ->
                 val active = i == pagerState.currentPage
+                val pillWidth by animateDpAsState(
+                    targetValue = if (active) 28.dp else 8.dp,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "onboardDotWidth"
+                )
+                val pillColor by animateColorAsState(
+                    targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    label = "onboardDotColor"
+                )
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .height(8.dp)
-                        .width(if (active) 26.dp else 8.dp)
+                        .width(pillWidth)
                         .clip(CircleShape)
-                        .background(if (active) ElectricBlue else Color(0xFFBFDBFE))
+                        .background(pillColor)
                 )
             }
         }
@@ -259,16 +369,26 @@ fun OnboardingScreen(
                 }
             },
             shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RoyalBlue,
+                contentColor = Color.White
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(56.dp)
+                .shadow(6.dp, RoundedCornerShape(18.dp), ambientColor = ElectricBlue.copy(alpha = 0.35f))
                 .testTag("onboarding_continue_button")
         ) {
             Text(
                 text = if (pagerState.currentPage < pages.lastIndex) "Continue" else "Get Started",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

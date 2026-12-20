@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,16 +30,17 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -50,8 +52,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,12 +70,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.CalendarEventEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
@@ -80,19 +84,37 @@ import com.example.data.local.NoteEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.weather.IndianCities
+import com.example.ui.components.AccentBadge
+import com.example.ui.components.AnimatedProgressRing
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
 import com.example.ui.components.weatherIconForCode
 import com.example.ui.navigation.TaskFlowRoutes
+import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.IndigoAccent
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
+import com.example.ui.theme.VioletAccent
 import com.example.ui.theme.WarningAmber
 import com.example.util.TimeUtils
 import com.example.viewmodel.WeatherUiState
+
+private fun weatherGradientFor(code: Int, isDay: Boolean): List<Color> {
+    if (!isDay) return listOf(Color(0xFF060B1E), Color(0xFF172554), Color(0xFF312E81))
+    return when (code) {
+        0, 1 -> listOf(Color(0xFF0369A1), Color(0xFF0284C7), Color(0xFF38BDF8))
+        2 -> listOf(DeepNavy, RoyalBlue, Color(0xFF38BDF8))
+        3, 45, 48 -> listOf(Color(0xFF1E293B), Color(0xFF334155), Color(0xFF475569))
+        51, 53, 55, 61, 63, 65, 80, 81, 82 -> listOf(Color(0xFF0F2557), Color(0xFF1E3A8A), Color(0xFF0284C7))
+        95, 96, 99 -> listOf(Color(0xFF0F172A), Color(0xFF312E81), Color(0xFF4338CA))
+        else -> listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,38 +134,54 @@ fun WeatherScreen(
             subtitle = "All 28 States & 8 UTs • Open-Meteo Live",
             onBack = onBack,
             actions = {
-                IconButton(
-                    onClick = { showCityPicker = true },
-                    modifier = Modifier.testTag("weather_pick_city_top")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Icon(Icons.Rounded.LocationCity, contentDescription = "Select Indian state or city", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(
+                        onClick = { showCityPicker = true },
+                        modifier = Modifier.testTag("weather_pick_city_top")
+                    ) {
+                        Icon(Icons.Rounded.LocationCity, contentDescription = "Select Indian state or city", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.testTag("weather_refresh_button")
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh weather", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("weather_refresh_button")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh weather", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 OutlinedButton(
                     onClick = { showCityPicker = true },
-                    modifier = Modifier.fillMaxWidth().testTag("weather_change_state_button"),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("weather_change_state_button"),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(Icons.Rounded.LocationCity, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "${currentCity.name}, ${currentCity.state}  •  Change",
+                        text = "${currentCity.name}, ${currentCity.state}  •  Change Location",
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -151,10 +189,13 @@ fun WeatherScreen(
             when (weatherState) {
                 is WeatherUiState.Loading -> {
                     item {
-                        Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        StyledCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 CircularProgressIndicator()
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(14.dp))
                                 Text(
                                     "Fetching live forecast for ${currentCity.name}...",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -177,38 +218,28 @@ fun WeatherScreen(
                 }
                 is WeatherUiState.Success -> {
                     val s = weatherState.snapshot
+                    val weekMin = s.daily.minOfOrNull { it.minC } ?: 0
+                    val weekMax = s.daily.maxOfOrNull { it.maxC } ?: (weekMin + 1)
+                    val weekSpan = (weekMax - weekMin).coerceAtLeast(1).toFloat()
+
                     item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
-                                    )
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    shape = RoundedCornerShape(28.dp)
-                                )
-                                .padding(22.dp)
+                        GradientHeroCard(
+                            colors = weatherGradientFor(s.weatherCode, s.isDay),
+                            cornerRadius = 30.dp
                         ) {
-                            Column {
+                            Column(modifier = Modifier.fillMaxWidth().padding(22.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        color = Color.White.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
+                                    Surface(color = Color.White.copy(alpha = 0.18f), shape = CircleShape) {
                                         Text(
-                                            text = if (s.isFromCache) "Offline cached" else "Live Open-Meteo",
+                                            text = if (s.isFromCache) "Offline Cached" else "Live Open-Meteo",
                                             color = Color.White,
                                             style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                                         )
                                     }
                                     Text(
@@ -217,7 +248,7 @@ fun WeatherScreen(
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
-                                Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(14.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -227,37 +258,41 @@ fun WeatherScreen(
                                         Text(s.cityName, style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
                                         Text(s.stateName, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
                                         Spacer(Modifier.height(8.dp))
-                                        Text("${s.tempC}°C", style = MaterialTheme.typography.displayLarge, color = Color.White)
+                                        Text("${s.tempC}°", fontSize = 58.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 62.sp)
                                         Text(s.conditionLabel, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.92f))
                                     }
-                                    Icon(
-                                        imageVector = weatherIconForCode(s.weatherCode, s.isDay),
-                                        contentDescription = s.conditionLabel,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(78.dp)
-                                    )
-                                }
-                                Spacer(Modifier.height(18.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    WeatherMetric("Feels", "${s.feelsLikeC}°C", Icons.Rounded.Thermostat)
-                                    WeatherMetric("Humidity", "${s.humidityPercent}%", Icons.Rounded.WaterDrop)
-                                    WeatherMetric("Wind", "${s.windKmh} km/h", Icons.Rounded.Air)
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    WeatherMetric("Rain", "${s.rainChanceTodayPercent}%", Icons.Rounded.WaterDrop)
-                                    WeatherMetric("UV Max", "${s.uvIndexMax}", Icons.Rounded.WbSunny)
-                                    if (s.sunriseText.isNotBlank() && s.sunsetText.isNotBlank()) {
-                                        WeatherMetric("Sun", "${s.sunriseText}/${s.sunsetText}", Icons.Rounded.WbTwilight)
-                                    } else {
-                                        Spacer(Modifier.width(72.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(96.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = weatherIconForCode(s.weatherCode, s.isDay),
+                                            contentDescription = s.conditionLabel,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(58.dp)
+                                        )
                                     }
+                                }
+                                Spacer(Modifier.height(20.dp))
+                                // Glass Metric Grid
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WeatherGlassTile("Feels", "${s.feelsLikeC}°C", Icons.Rounded.Thermostat, Modifier.weight(1f))
+                                    WeatherGlassTile("Humidity", "${s.humidityPercent}%", Icons.Rounded.WaterDrop, Modifier.weight(1f))
+                                    WeatherGlassTile("Wind", "${s.windKmh} km/h", Icons.Rounded.Air, Modifier.weight(1f))
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WeatherGlassTile("Rain", "${s.rainChanceTodayPercent}%", Icons.Rounded.WaterDrop, Modifier.weight(1f))
+                                    WeatherGlassTile("UV Max", "${s.uvIndexMax}", Icons.Rounded.WbSunny, Modifier.weight(1f))
+                                    WeatherGlassTile(
+                                        label = "Sun",
+                                        value = if (s.sunriseText.isNotBlank() && s.sunsetText.isNotBlank()) "${s.sunriseText}" else "—",
+                                        icon = Icons.Rounded.WbTwilight,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
                         }
@@ -269,8 +304,8 @@ fun WeatherScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Hourly Forecast", style = MaterialTheme.typography.titleLarge)
-                            Text("IST • Next 24h", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Hourly Forecast", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            AccentBadge("IST • 24h", ElectricBlue)
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -280,45 +315,42 @@ fun WeatherScreen(
                             s.hourly.forEach { h ->
                                 val isNow = h.label == "Now"
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = if (isNow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    tonalElevation = if (isNow) 3.dp else 1.dp,
-                                    shadowElevation = if (isNow) 2.dp else 0.dp,
-                                    modifier = Modifier
-                                        .width(78.dp)
-                                        .then(
-                                            if (isNow) Modifier.border(
-                                                1.5.dp,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                                                RoundedCornerShape(18.dp)
-                                            ) else Modifier
-                                        )
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isNow) ElectricBlue else MaterialTheme.colorScheme.surface,
+                                    border = if (isNow) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shadowElevation = if (isNow) 4.dp else 1.dp,
+                                    modifier = Modifier.width(78.dp)
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
                                             text = h.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isNow) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Spacer(Modifier.height(6.dp))
+                                        Spacer(Modifier.height(8.dp))
                                         Icon(
                                             weatherIconForCode(h.weatherCode, true),
                                             contentDescription = null,
-                                            tint = if (isNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(22.dp)
+                                            tint = if (isNow) Color.White else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(24.dp)
                                         )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text("${h.tempC}°", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "${h.tempC}°",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isNow) Color.White else MaterialTheme.colorScheme.onSurface
+                                        )
                                         if (h.rainChancePercent > 0) {
                                             Spacer(Modifier.height(3.dp))
                                             Text(
-                                                text = "${h.rainChancePercent}%",
+                                                "${h.rainChancePercent}%",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = SkyBlue
+                                                color = if (isNow) Color.White.copy(alpha = 0.9f) else SkyBlue
                                             )
                                         }
                                     }
@@ -327,18 +359,21 @@ fun WeatherScreen(
                         }
                     }
 
-                    item { Text("7-Day Forecast", style = MaterialTheme.typography.titleLarge) }
+                    item { Text("7-Day Outlook", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
                     items(s.daily) { d ->
+                        val startFrac = ((d.minC - weekMin) / weekSpan).coerceIn(0f, 1f)
+                        val endFrac = ((d.maxC - weekMin) / weekSpan).coerceIn(startFrac + 0.08f, 1f)
+
                         StyledCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = d.dayLabel,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (d.dayLabel == "Today") FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.width(62.dp)
+                                    fontWeight = if (d.dayLabel == "Today") FontWeight.Bold else FontWeight.SemiBold,
+                                    modifier = Modifier.width(56.dp)
                                 )
                                 Icon(
                                     weatherIconForCode(d.weatherCode, true),
@@ -348,32 +383,25 @@ fun WeatherScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = d.condition,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(d.condition, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (d.rainChancePercent > 0) {
-                                        Text(
-                                            text = "Rain ${d.rainChancePercent}%",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = SkyBlue
-                                        )
+                                        Text("Rain ${d.rainChancePercent}%", style = MaterialTheme.typography.labelSmall, color = SkyBlue)
                                     }
                                 }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(
-                                        text = "${d.minC}° / ${d.maxC}°",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                Text("${d.minC}°", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(30.dp))
+                                // Visual temperature range bar
+                                val track = MaterialTheme.colorScheme.surfaceVariant
+                                Canvas(modifier = Modifier.width(64.dp).height(6.dp)) {
+                                    drawRoundRect(track, Offset.Zero, size, CornerRadius(10f, 10f))
+                                    drawRoundRect(
+                                        brush = Brush.horizontalGradient(listOf(SkyBlue, WarningAmber)),
+                                        topLeft = Offset(size.width * startFrac, 0f),
+                                        size = Size((size.width * (endFrac - startFrac)).coerceAtLeast(8f), size.height),
+                                        cornerRadius = CornerRadius(10f, 10f)
                                     )
                                 }
+                                Spacer(Modifier.width(8.dp))
+                                Text("${d.maxC}°", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
@@ -391,6 +419,26 @@ fun WeatherScreen(
             },
             onDismiss = { showCityPicker = false }
         )
+    }
+}
+
+@Composable
+private fun WeatherGlassTile(label: String, value: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    Surface(
+        color = Color.White.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        }
     }
 }
 
@@ -421,6 +469,7 @@ private fun IndianStateCityPickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         sheetState = sheetState
     ) {
         Column(
@@ -467,15 +516,10 @@ private fun IndianStateCityPickerSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().height(380.dp)
-            ) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().height(380.dp)) {
                 if (filtered.isEmpty()) {
                     item {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 "No Indian state or city matches \"$searchQuery\".",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -491,76 +535,29 @@ private fun IndianStateCityPickerSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelect(city.name) }
-                                .background(
-                                    if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                    else Color.Transparent
-                                )
+                                .background(if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
                                 .padding(horizontal = 12.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = city.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
-                                    )
+                                    Text(city.name, style = MaterialTheme.typography.titleMedium, fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium)
                                     if (city.isUnionTerritory) {
                                         Spacer(Modifier.width(6.dp))
-                                        Surface(
-                                            color = SkyBlue.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                "UT",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = RoyalBlue,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                            )
-                                        }
+                                        AccentBadge("UT", SkyBlue)
                                     }
                                 }
-                                Text(
-                                    text = "${city.state} • ${city.region}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text("${city.state} • ${city.region}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (isActive) {
-                                Icon(
-                                    Icons.Rounded.CheckCircle,
-                                    contentDescription = "Selected",
-                                    tint = ElectricBlue,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = ElectricBlue, modifier = Modifier.size(22.dp))
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun WeatherMetric(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            color = Color.White.copy(alpha = 0.16f),
-            shape = CircleShape,
-            modifier = Modifier.size(30.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        Column {
-            Text(value, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
         }
     }
 }
@@ -578,127 +575,142 @@ fun SmartSearchScreen(
     var typeFilter by remember { mutableStateOf("ALL") }
     val q = query.trim()
 
-    val matchedReminders = remember(reminders, q, typeFilter) {
-        if (typeFilter != "ALL" && typeFilter != "REMINDERS") emptyList()
-        else if (q.isEmpty()) reminders.take(4)
+    val allRem = remember(reminders, q) {
+        if (q.isEmpty()) reminders.take(4)
         else reminders.filter { it.title.contains(q, true) || it.description.contains(q, true) || it.category.contains(q, true) }
     }
-    val matchedTasks = remember(tasks, q, typeFilter) {
-        if (typeFilter != "ALL" && typeFilter != "TASKS") emptyList()
-        else if (q.isEmpty()) tasks.take(4)
+    val allTasks = remember(tasks, q) {
+        if (q.isEmpty()) tasks.take(4)
         else tasks.filter { it.title.contains(q, true) || it.category.contains(q, true) || it.description.contains(q, true) }
     }
-    val matchedNotes = remember(notes, q, typeFilter) {
-        if (typeFilter != "ALL" && typeFilter != "NOTES") emptyList()
-        else if (q.isEmpty()) notes.take(4)
+    val allNotes = remember(notes, q) {
+        if (q.isEmpty()) notes.take(4)
         else notes.filter { it.title.contains(q, true) || it.content.contains(q, true) || it.category.contains(q, true) }
     }
-    val matchedEvents = remember(events, q, typeFilter) {
-        if (typeFilter != "ALL" && typeFilter != "EVENTS") emptyList()
-        else if (q.isEmpty()) events.take(4)
+    val allEvents = remember(events, q) {
+        if (q.isEmpty()) events.take(4)
         else events.filter { it.title.contains(q, true) || it.description.contains(q, true) || it.dateKey.contains(q, true) }
     }
 
+    val matchedReminders = if (typeFilter == "ALL" || typeFilter == "REMINDERS") allRem else emptyList()
+    val matchedTasks = if (typeFilter == "ALL" || typeFilter == "TASKS") allTasks else emptyList()
+    val matchedNotes = if (typeFilter == "ALL" || typeFilter == "NOTES") allNotes else emptyList()
+    val matchedEvents = if (typeFilter == "ALL" || typeFilter == "EVENTS") allEvents else emptyList()
+
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SubScreenTopBar(title = "Smart Search", subtitle = "Reminders, tasks, notes & events", onBack = onBack)
+        SubScreenTopBar(title = "Smart Search", subtitle = "Find anything across TaskFlow", onBack = onBack)
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                placeholder = { Text("Search anything in TaskFlow...") },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                placeholder = { Text("Search reminders, tasks, notes, events...") },
                 singleLine = true,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("ALL" to "All", "REMINDERS" to "Reminders", "TASKS" to "Tasks", "NOTES" to "Notes", "EVENTS" to "Events").forEach { (k, label) ->
-                    FilterChip(
-                        selected = typeFilter == k,
-                        onClick = { typeFilter = k },
-                        label = { Text(label) }
-                    )
+                listOf(
+                    "ALL" to "All (${allRem.size + allTasks.size + allNotes.size + allEvents.size})",
+                    "REMINDERS" to "Reminders (${allRem.size})",
+                    "TASKS" to "Tasks (${allTasks.size})",
+                    "NOTES" to "Notes (${allNotes.size})",
+                    "EVENTS" to "Events (${allEvents.size})"
+                ).forEach { (k, label) ->
+                    FilterChip(selected = typeFilter == k, onClick = { typeFilter = k }, label = { Text(label) })
                 }
             }
             Spacer(Modifier.height(10.dp))
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 if (matchedReminders.isEmpty() && matchedTasks.isEmpty() && matchedNotes.isEmpty() && matchedEvents.isEmpty()) {
                     item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Search,
                             title = "No matches found",
-                            subtitle = "Try searching with another keyword or filter."
+                            subtitle = "Try searching with another keyword or switching filters."
                         )
                     }
                 }
                 if (matchedReminders.isNotEmpty()) {
-                    item { Text("Reminders", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                    item { Text("Reminders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ElectricBlue) }
                     items(matchedReminders) { r ->
-                        StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.REMINDERS) }) {
-                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(r.title, style = MaterialTheme.typography.titleSmall)
-                                    Text(TimeUtils.formatShortDateTime(r.triggerAtMillis), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
+                        SearchResultCard(r.title, TimeUtils.formatShortDateTime(r.triggerAtMillis), Icons.Rounded.NotificationsActive, ElectricBlue) {
+                            onNavigate(TaskFlowRoutes.REMINDERS)
                         }
                     }
                 }
                 if (matchedTasks.isNotEmpty()) {
-                    item { Text("Tasks", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                    item { Text("Tasks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = SuccessEmerald) }
                     items(matchedTasks) { t ->
-                        StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.TASKS) }) {
-                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.TaskAlt, contentDescription = null, tint = SuccessEmerald)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(t.title, style = MaterialTheme.typography.titleSmall)
-                                    Text(t.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
+                        SearchResultCard(t.title, t.category, Icons.Rounded.TaskAlt, SuccessEmerald) {
+                            onNavigate(TaskFlowRoutes.TASKS)
                         }
                     }
                 }
                 if (matchedNotes.isNotEmpty()) {
-                    item { Text("Notes", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                    item { Text("Notes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = VioletAccent) }
                     items(matchedNotes) { n ->
-                        StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.NOTES) }) {
-                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = Color(0xFF4F46E5))
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(n.title, style = MaterialTheme.typography.titleSmall)
-                                    Text(n.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
+                        SearchResultCard(n.title, n.category, Icons.Rounded.EditNote, VioletAccent) {
+                            onNavigate(TaskFlowRoutes.NOTES)
                         }
                     }
                 }
                 if (matchedEvents.isNotEmpty()) {
-                    item { Text("Events", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                    item { Text("Events", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = SkyBlue) }
                     items(matchedEvents) { e ->
-                        StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.CALENDAR) }) {
-                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = SkyBlue)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(e.title, style = MaterialTheme.typography.titleSmall)
-                                    Text(e.dateKey, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
+                        SearchResultCard(e.title, e.dateKey, Icons.Rounded.CalendarMonth, SkyBlue) {
+                            onNavigate(TaskFlowRoutes.CALENDAR)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    StyledCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -740,29 +752,75 @@ fun ReportsScreen(
     val monthlyGoalRatio = (tasks.size + reminders.size).let { total ->
         if (total == 0) 0f else (completedTasks + completedReminders).toFloat() / total.toFloat()
     }
+    val scorePercent = (monthlyGoalRatio * 100).toInt()
+    val tierLabel = when {
+        scorePercent >= 80 -> "Unstoppable"
+        scorePercent >= 50 -> "Momentum"
+        scorePercent >= 20 -> "Rising"
+        else -> "Getting Started"
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SubScreenTopBar(title = "Productivity Reports", subtitle = "Weekly, monthly, habits & focus insights", onBack = onBack)
+        SubScreenTopBar(title = "Productivity Reports", subtitle = "Weekly insights & achievements", onBack = onBack)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Executive Score Hero Card
             item {
-                Text("Tasks Overview", style = MaterialTheme.typography.titleMedium)
+                GradientHeroCard(colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(22.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnimatedProgressRing(
+                            progress = monthlyGoalRatio,
+                            size = 92.dp,
+                            strokeWidth = 10.dp,
+                            activeColor = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.22f)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("$scorePercent%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Score", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                            }
+                        }
+                        Spacer(Modifier.width(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Surface(color = Color.White.copy(alpha = 0.18f), shape = CircleShape) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tierLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Monthly Completion", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("$monthCompleted completed in the last 30 days", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text("Tasks Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiCard("Total Tasks", totalTasks.toString(), ElectricBlue, Modifier.weight(1f))
+                    KpiCard("Total", totalTasks.toString(), ElectricBlue, Modifier.weight(1f))
                     KpiCard("Completed", completedTasks.toString(), SuccessEmerald, Modifier.weight(1f))
                     KpiCard("Pending", pendingTasks.toString(), WarningAmber, Modifier.weight(1f))
                 }
             }
 
             item {
-                Text("Reminders Overview", style = MaterialTheme.typography.titleMedium)
+                Text("Reminders Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiCard("Total Alerts", totalReminders.toString(), ElectricBlue, Modifier.weight(1f))
+                    KpiCard("Alerts", totalReminders.toString(), CyanAccent, Modifier.weight(1f))
                     KpiCard("Done", completedReminders.toString(), SuccessEmerald, Modifier.weight(1f))
                     KpiCard("Upcoming", pendingReminders.toString(), WarningAmber, Modifier.weight(1f))
                 }
@@ -771,67 +829,68 @@ fun ReportsScreen(
             item {
                 StyledCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(18.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Focus Statistics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${focusSessions.size} sessions completed • $todayFocusMinutes min today",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(IndigoAccent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.SelfImprovement, contentDescription = null, tint = IndigoAccent, modifier = Modifier.size(24.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("Focus Statistics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${focusSessions.size} sessions • $todayFocusMinutes min today",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                "${totalFocusMinutes}m",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
+                        AccentBadge("${totalFocusMinutes}m total", IndigoAccent)
                     }
                 }
             }
 
             item {
                 StyledCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Weekly Activity", style = MaterialTheme.typography.titleLarge)
-                        Text("Completed tasks & reminders over the last 7 days", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text("Weekly Activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Completed tasks & reminders over the last 7 days", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(18.dp))
                         val barBg = MaterialTheme.colorScheme.surfaceVariant
-                        Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
                             val slotWidth = size.width / 7f
-                            val barWidth = slotWidth * 0.52f
+                            val barWidth = slotWidth * 0.5f
                             weeklyCounts.forEachIndexed { idx, value ->
                                 val x = idx * slotWidth + (slotWidth - barWidth) / 2f
                                 drawRoundRect(
                                     color = barBg,
                                     topLeft = Offset(x, 0f),
                                     size = Size(barWidth, size.height),
-                                    cornerRadius = CornerRadius(12f, 12f)
+                                    cornerRadius = CornerRadius(14f, 14f)
                                 )
-                                val barH = if (value == 0) 10f else (value.toFloat() / maxBar.toFloat()) * size.height
+                                val barH = if (value == 0) 12f else (value.toFloat() / maxBar.toFloat()) * size.height
                                 drawRoundRect(
-                                    brush = Brush.verticalGradient(listOf(SkyBlue, ElectricBlue)),
+                                    brush = Brush.verticalGradient(listOf(SkyBlue, ElectricBlue, RoyalBlue)),
                                     topLeft = Offset(x, size.height - barH),
                                     size = Size(barWidth, barH),
-                                    cornerRadius = CornerRadius(12f, 12f)
+                                    cornerRadius = CornerRadius(14f, 14f)
                                 )
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                             last7Keys.forEachIndexed { idx, key ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(TimeUtils.formatDayLetter(key), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(weeklyCounts[idx].toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(weeklyCounts[idx].toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -839,35 +898,16 @@ fun ReportsScreen(
                 }
             }
 
-            item {
-                StyledCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-                            val track = MaterialTheme.colorScheme.outlineVariant
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(track, 0f, 360f, false, style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
-                                drawArc(ElectricBlue, -90f, 360f * monthlyGoalRatio, false, style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
-                            }
-                            Text("${(monthlyGoalRatio * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.width(18.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Monthly Completion", style = MaterialTheme.typography.titleLarge)
-                            Spacer(Modifier.height(4.dp))
-                            Text("$monthCompleted items completed in the last 30 days.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-
-            item { Text("Habit Progress (Last 30 Days)", style = MaterialTheme.typography.titleLarge) }
+            item { Text("Habit Progress (Last 30 Days)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             if (habits.isEmpty()) {
                 item {
                     StyledCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("Create habits in the Habit Tracker to see progress charts here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                        Text(
+                            "Create habits in the Habit Tracker to see progress bars here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
                     }
                 }
             } else {
@@ -875,15 +915,17 @@ fun ReportsScreen(
                     val doneDays = habitLogs.count { it.habitId == h.id && it.completed && it.dateKey in last30Keys }
                     val ratio = doneDays / 30f
                     StyledCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(h.name, style = MaterialTheme.typography.titleSmall)
-                                Text("$doneDays/30 days", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                AccentBadge("$doneDays/30 days", SuccessEmerald)
                             }
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
                                 progress = { ratio },
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
+                                color = SuccessEmerald,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp))
                             )
                         }
                     }
@@ -895,9 +937,10 @@ fun ReportsScreen(
 
 @Composable
 private fun KpiCard(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    StyledCard(modifier = modifier) {
+    StyledCard(modifier = modifier, borderColor = color.copy(alpha = 0.25f)) {
         Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.headlineMedium, color = color, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(2.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

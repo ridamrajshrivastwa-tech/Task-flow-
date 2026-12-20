@@ -1,7 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,8 +37,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,31 +50,52 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.FocusSessionEntity
+import com.example.ui.components.AccentBadge
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
+import com.example.ui.theme.AuroraGradient
+import com.example.ui.theme.DangerRose
+import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ForestGradient
+import com.example.ui.theme.MistGradient
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.OceanGradient
+import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
 import com.example.util.TimeUtils
 import com.example.viewmodel.FocusState
 import com.example.viewmodel.StopwatchState
 import com.example.viewmodel.TimerState
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun TimerStopwatchScreen(
@@ -80,30 +114,80 @@ fun TimerStopwatchScreen(
     var showCustomDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SubScreenTopBar(title = "Timer & Stopwatch", onBack = onBack)
+        SubScreenTopBar(
+            title = if (tab == "TIMER") "Countdown Timer" else "Stopwatch",
+            subtitle = if (tab == "TIMER") timerState.label else "Precision lap chronometer",
+            onBack = onBack
+        )
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                FilterChip(selected = tab == "TIMER", onClick = { tab = "TIMER" }, label = { Text("Countdown Timer") }, modifier = Modifier.weight(1f))
-                FilterChip(selected = tab == "STOPWATCH", onClick = { tab = "STOPWATCH" }, label = { Text("Stopwatch") }, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(16.dp))
+            SegmentedPillRow(
+                options = listOf("TIMER" to "Timer", "STOPWATCH" to "Stopwatch"),
+                selectedKey = tab,
+                onSelect = { tab = it }
+            )
+            Spacer(Modifier.height(18.dp))
 
             if (tab == "TIMER") {
-                val progress = if (timerState.totalSeconds == 0L) 0f
+                val rawProgress = if (timerState.totalSeconds == 0L) 0f
                 else timerState.remainingSeconds.toFloat() / timerState.totalSeconds.toFloat()
+                val animatedProgress by animateFloatAsState(
+                    targetValue = rawProgress.coerceIn(0f, 1f),
+                    animationSpec = tween(400),
+                    label = "timerArc"
+                )
 
+                // Large Modern Circular Countdown Clock with subtle dial ticks
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(250.dp),
+                    modifier = Modifier.fillMaxWidth().height(280.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val trackColor = MaterialTheme.colorScheme.outlineVariant
-                    Canvas(modifier = Modifier.size(220.dp)) {
-                        drawArc(trackColor, 0f, 360f, false, style = Stroke(14.dp.toPx(), cap = StrokeCap.Round))
+                    val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(258.dp)
+                    ) {}
+                    Canvas(modifier = Modifier.size(236.dp)) {
+                        val radius = size.minDimension / 2f
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        // Subtle 60-second dial ticks
+                        for (i in 0 until 60) {
+                            val angle = (i * 6.0 - 90.0) * (PI / 180.0)
+                            val major = i % 5 == 0
+                            val rOuter = radius - 4.dp.toPx()
+                            val rInner = rOuter - (if (major) 10.dp.toPx() else 5.dp.toPx())
+                            drawLine(
+                                color = tickColor,
+                                start = Offset(center.x + (rInner * cos(angle)).toFloat(), center.y + (rInner * sin(angle)).toFloat()),
+                                end = Offset(center.x + (rOuter * cos(angle)).toFloat(), center.y + (rOuter * sin(angle)).toFloat()),
+                                strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        val arcPad = 18.dp.toPx()
+                        val arcSize = size.copy(width = size.width - arcPad * 2, height = size.height - arcPad * 2)
                         drawArc(
-                            brush = Brush.sweepGradient(listOf(ElectricBlue, SkyBlue, ElectricBlue)),
-                            startAngle = -90f,
-                            sweepAngle = 360f * progress,
+                            color = trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
                             useCenter = false,
+                            topLeft = Offset(arcPad, arcPad),
+                            size = arcSize,
+                            style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                if (timerState.isFinished) listOf(SuccessEmerald, Color(0xFF34D399), SuccessEmerald)
+                                else listOf(RoyalBlue, ElectricBlue, SkyBlue, RoyalBlue)
+                            ),
+                            startAngle = -90f,
+                            sweepAngle = 360f * animatedProgress,
+                            useCenter = false,
+                            topLeft = Offset(arcPad, arcPad),
+                            size = arcSize,
                             style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
@@ -112,107 +196,203 @@ fun TimerStopwatchScreen(
                             text = TimeUtils.formatDurationHms(timerState.remainingSeconds),
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            fontSize = 40.sp,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = if (timerState.isFinished) "Finished!" else timerState.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (timerState.isFinished) SuccessEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(Modifier.height(4.dp))
+                        AccentBadge(
+                            text = if (timerState.isFinished) "Time's Up!" else if (timerState.isRunning) "Counting down" else timerState.label,
+                            tint = if (timerState.isFinished) SuccessEmerald else ElectricBlue
                         )
                     }
                 }
 
                 Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Preset Duration Pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(5 to "5m", 10 to "10m", 20 to "20m", 30 to "30m").forEach { (mins, label) ->
-                        OutlinedButton(
+                        val active = timerState.totalSeconds == mins * 60L
+                        Surface(
                             onClick = { onSetTimer(mins * 60L, "$mins min Timer") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) { Text(label) }
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                        ) {
+                            Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = { showCustomDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp)
-                ) { Text("Set Custom Duration") }
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Custom Duration")
+                }
 
-                Spacer(Modifier.height(18.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(
+                Spacer(Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
                         onClick = onResetTimer,
-                        modifier = Modifier.weight(1f).height(52.dp),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.size(64.dp)
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Reset")
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Reset timer", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
+                        }
                     }
-                    Button(
+                    Surface(
                         onClick = onToggleTimer,
-                        modifier = Modifier.weight(1.4f).height(52.dp),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = CircleShape,
+                        color = if (timerState.isRunning) Color(0xFF0F2557) else ElectricBlue,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.size(84.dp)
                     ) {
-                        Icon(if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (timerState.isRunning) "Pause" else "Start")
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (timerState.isRunning) "Pause timer" else "Start timer",
+                                tint = Color.White,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
                     }
+                    Spacer(Modifier.size(64.dp))
                 }
             } else {
-                // Stopwatch
-                StyledCard(modifier = Modifier.fillMaxWidth()) {
+                // Professional Precision Stopwatch View
+                val fastestLap = remember(stopwatchState.laps) { stopwatchState.laps.minOrNull() }
+                val slowestLap = remember(stopwatchState.laps) { stopwatchState.laps.maxOrNull() }
+
+                GradientHeroCard(
+                    colors = listOf(DeepNavy, RoyalBlue, ElectricBlue),
+                    cornerRadius = 28.dp
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 38.dp, horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        Surface(color = Color.White.copy(alpha = 0.16f), shape = CircleShape) {
+                            Text(
+                                text = if (stopwatchState.isRunning) "RECORDING" else if (stopwatchState.elapsedMillis > 0L) "PAUSED" else "READY",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
                         Text(
                             text = TimeUtils.formatStopwatchMillis(stopwatchState.elapsedMillis),
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            fontSize = 44.sp,
+                            color = Color.White,
+                            maxLines = 1
                         )
-                        Text("Precision Stopwatch", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${stopwatchState.laps.size} lap${if (stopwatchState.laps.size == 1) "" else "s"} recorded",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.82f)
+                        )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     OutlinedButton(
                         onClick = if (stopwatchState.isRunning) onLapStopwatch else onResetStopwatch,
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f).height(54.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(if (stopwatchState.isRunning) Icons.Rounded.Flag else Icons.Rounded.Refresh, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (stopwatchState.isRunning) "Lap" else "Reset")
+                        Text(if (stopwatchState.isRunning) "Lap" else "Reset", fontWeight = FontWeight.SemiBold)
                     }
                     Button(
                         onClick = onToggleStopwatch,
-                        modifier = Modifier.weight(1.4f).height(52.dp),
+                        modifier = Modifier.weight(1.4f).height(54.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(if (stopwatchState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (stopwatchState.isRunning) "Pause" else if (stopwatchState.elapsedMillis > 0L) "Resume" else "Start")
+                        Text(
+                            if (stopwatchState.isRunning) "Pause" else if (stopwatchState.elapsedMillis > 0L) "Resume" else "Start",
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
+                if (stopwatchState.laps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("LAP", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("STATUS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("SPLIT TIME", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(stopwatchState.laps) { idx, lapMs ->
                         val lapNum = stopwatchState.laps.size - idx
-                        StyledCard(modifier = Modifier.fillMaxWidth()) {
+                        val isFastest = stopwatchState.laps.size >= 2 && lapMs == fastestLap
+                        val isSlowest = stopwatchState.laps.size >= 2 && lapMs == slowestLap && lapMs != fastestLap
+                        StyledCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            borderColor = when {
+                                isFastest -> SuccessEmerald.copy(alpha = 0.45f)
+                                isSlowest -> DangerRose.copy(alpha = 0.4f)
+                                else -> MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Lap $lapNum", style = MaterialTheme.typography.titleSmall)
-                                Text(TimeUtils.formatStopwatchMillis(lapMs), fontFamily = MonoFontFamily, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                Text("Lap #$lapNum", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                when {
+                                    isFastest -> AccentBadge("Fastest", SuccessEmerald)
+                                    isSlowest -> AccentBadge("Slowest", DangerRose)
+                                    else -> Spacer(Modifier.width(1.dp))
+                                }
+                                Text(
+                                    TimeUtils.formatStopwatchMillis(lapMs),
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isFastest) SuccessEmerald else if (isSlowest) DangerRose else MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
@@ -230,9 +410,10 @@ fun TimerStopwatchScreen(
                 OutlinedTextField(
                     value = minutesText,
                     onValueChange = { minutesText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Minutes") },
+                    label = { Text("Minutes (1–360)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
                 )
             },
             confirmButton = {
@@ -240,12 +421,25 @@ fun TimerStopwatchScreen(
                     val m = minutesText.toLongOrNull()?.coerceIn(1, 360) ?: 15
                     onSetTimer(m * 60L, "$m min Timer")
                     showCustomDialog = false
-                }) { Text("Set") }
+                }) { Text("Set Timer") }
             },
             dismissButton = { TextButton(onClick = { showCustomDialog = false }) { Text("Cancel") } }
         )
     }
 }
+
+private data class FocusTheme(
+    val name: String,
+    val gradient: List<Color>,
+    val swatch: Color
+)
+
+private val FOCUS_THEMES = listOf(
+    FocusTheme("Ocean", OceanGradient, Color(0xFF1D63B8)),
+    FocusTheme("Mist", MistGradient, Color(0xFF5FA2C9)),
+    FocusTheme("Aurora", AuroraGradient, Color(0xFF3E2C7E)),
+    FocusTheme("Forest", ForestGradient, Color(0xFF0F766E))
+)
 
 @Composable
 fun FocusModeScreen(
@@ -258,62 +452,128 @@ fun FocusModeScreen(
     onBack: () -> Unit
 ) {
     var showCustomFocusDialog by remember { mutableStateOf(false) }
+    var themeIndex by remember { mutableIntStateOf(0) }
+    val activeTheme = FOCUS_THEMES[themeIndex]
+
     val todayKey = remember { TimeUtils.todayDateKey() }
     val todayMinutes = remember(sessions, todayKey) {
         sessions.filter { TimeUtils.formatDateKey(it.completedAtMillis) == todayKey }.sumOf { it.durationMinutes }
     }
+    val totalMinutes = remember(sessions) { sessions.sumOf { it.durationMinutes } }
     val totalSec = focusState.selectedMinutes * 60f
-    val progress = if (totalSec <= 0f) 0f else focusState.remainingSeconds / totalSec
+    val rawProgress = if (totalSec <= 0f) 0f else focusState.remainingSeconds / totalSec
+    val progress by animateFloatAsState(
+        targetValue = rawProgress.coerceIn(0f, 1f),
+        animationSpec = tween(450),
+        label = "focusArc"
+    )
+
+    val breath by rememberInfiniteTransition(label = "breath").animateFloat(
+        initialValue = 1f,
+        targetValue = if (focusState.isRunning) 1.07f else 1f,
+        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
+        label = "bScale"
+    )
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
-            title = "Focus Mode",
-            subtitle = "$todayMinutes min today • ${sessions.sumOf { it.durationMinutes }} min total",
+            title = "Focus Sanctuary",
+            subtitle = "$todayMinutes min today • $totalMinutes min total",
             onBack = onBack
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Relaxing Theme Selector
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("WORK" to "Work 25m" to 25, "STUDY" to "Study 45m" to 45, "BREAK" to "Break 5m" to 5).forEach { (pair, mins) ->
-                        val (mode, label) = pair
-                        FilterChip(
-                            selected = focusState.mode == mode && focusState.selectedMinutes == mins,
-                            onClick = { onConfigure(mode, mins) },
-                            label = { Text(label) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = { showCustomFocusDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Custom Focus Duration (${focusState.selectedMinutes} min)")
+                    FOCUS_THEMES.forEachIndexed { idx, theme ->
+                        val selected = idx == themeIndex
+                        Surface(
+                            onClick = { themeIndex = idx },
+                            shape = CircleShape,
+                            color = if (selected) theme.swatch.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) theme.swatch else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(14.dp).clip(CircleShape).background(theme.swatch))
+                                Spacer(Modifier.width(6.dp))
+                                Text(theme.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
 
+            // Immersive Distraction-Free Focus Canvas
             item {
-                StyledCard(modifier = Modifier.fillMaxWidth()) {
+                GradientHeroCard(
+                    colors = activeTheme.gradient,
+                    cornerRadius = 30.dp
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(modifier = Modifier.size(200.dp), contentAlignment = Alignment.Center) {
-                            val trackColor = MaterialTheme.colorScheme.outlineVariant
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(trackColor, 0f, 360f, false, style = Stroke(14.dp.toPx(), cap = StrokeCap.Round))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            listOf("WORK" to "Work 25m" to 25, "STUDY" to "Study 45m" to 45, "BREAK" to "Break 5m" to 5).forEach { (pair, mins) ->
+                                val (mode, label) = pair
+                                val selected = focusState.mode == mode && focusState.selectedMinutes == mins
+                                Surface(
+                                    onClick = { onConfigure(mode, mins) },
+                                    shape = CircleShape,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.16f),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                ) {
+                                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) activeTheme.swatch else Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        Box(modifier = Modifier.size(214.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(204.dp)
+                                    .scale(breath)
+                                    .alpha(0.18f)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                            Canvas(modifier = Modifier.size(196.dp)) {
                                 drawArc(
-                                    color = if (focusState.mode == "BREAK") SuccessEmerald else ElectricBlue,
+                                    color = Color.White.copy(alpha = 0.2f),
+                                    startAngle = 0f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    style = Stroke(13.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                                drawArc(
+                                    color = Color.White,
                                     startAngle = -90f,
                                     sweepAngle = 360f * progress,
                                     useCenter = false,
-                                    style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
+                                    style = Stroke(13.dp.toPx(), cap = StrokeCap.Round)
                                 )
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -321,38 +581,62 @@ fun FocusModeScreen(
                                     TimeUtils.formatDurationHms(focusState.remainingSeconds),
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.displayLarge
+                                    fontSize = 40.sp,
+                                    color = Color.White
                                 )
                                 Text(
-                                    focusState.mode.lowercase().replaceFirstChar { it.uppercase() } + " Session",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    "${focusState.mode.lowercase().replaceFirstChar { it.uppercase() }} Session",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.85f)
                                 )
                             }
                         }
                         if (focusState.completedBanner) {
-                            Spacer(Modifier.height(10.dp))
-                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(10.dp)) {
-                                Text("Session recorded in history!", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            Spacer(Modifier.height(14.dp))
+                            Surface(color = Color.White.copy(alpha = 0.22f), shape = CircleShape) {
+                                Text(
+                                    "Session complete & saved!",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
                             }
                         }
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(24.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = onReset, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
-                                Text("Reset")
+                            Surface(
+                                onClick = onReset,
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.White.copy(alpha = 0.18f),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Reset", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                }
                             }
-                            Button(onClick = onToggle, modifier = Modifier.weight(1.4f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                            Button(
+                                onClick = onToggle,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = activeTheme.swatch),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1.4f).height(52.dp)
+                            ) {
                                 Icon(if (focusState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (focusState.isRunning) "Pause" else "Start Focus")
+                                Text(if (focusState.isRunning) "Pause" else "Begin Focus", fontWeight = FontWeight.Bold)
                             }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = { showCustomFocusDialog = true }) {
+                            Text("Customize duration (${focusState.selectedMinutes} min)", color = Color.White.copy(alpha = 0.9f))
                         }
                     }
                 }
             }
 
             item {
-                Text("Session History", style = MaterialTheme.typography.titleLarge)
+                Text("Session History", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
 
             if (sessions.isEmpty()) {
@@ -360,7 +644,7 @@ fun FocusModeScreen(
                     EmptyStateCard(
                         icon = Icons.Rounded.SelfImprovement,
                         title = "No sessions logged yet",
-                        subtitle = "Complete a focus or study timer to build your session history."
+                        subtitle = "Complete a focus or study timer to track your deep-work progress."
                     )
                 }
             } else {
@@ -370,12 +654,22 @@ fun FocusModeScreen(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(activeTheme.swatch.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.SelfImprovement, contentDescription = null, tint = activeTheme.swatch, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${s.label} • ${s.durationMinutes} min", style = MaterialTheme.typography.titleMedium)
+                                Text("${s.label} • ${s.durationMinutes} min", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 Text(TimeUtils.formatShortDateTime(s.completedAtMillis), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { onDeleteSession(s.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete session", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete session", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -406,7 +700,8 @@ fun FocusModeScreen(
                         onValueChange = { minsInput = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Duration (minutes, 1–180)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
                     )
                 }
             },

@@ -1,8 +1,17 @@
 package com.example.ui.screens
 
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,18 +20,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +50,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,18 +60,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.AlarmEntity
 import com.example.data.local.WorldClockEntity
 import com.example.data.weather.WorldCityCatalog
+import com.example.notifications.CustomRingtoneHelper
+import com.example.ui.components.AccentBadge
 import com.example.ui.components.AlarmEditorSheet
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
+import com.example.ui.theme.DeepNavy
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.IndigoAccent
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.WarningAmber
 import com.example.util.TimeUtils
 import kotlinx.coroutines.delay
+import java.util.Calendar
+import java.util.TimeZone
 
 @Composable
 fun AlarmsScreen(
@@ -63,41 +99,142 @@ fun AlarmsScreen(
 ) {
     var editing by remember { mutableStateOf<AlarmEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
+    val context = LocalContext.current
     val needsExactAlarmPermission = remember(context) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            val am = context.getSystemService(android.content.Context.ALARM_SERVICE) as? android.app.AlarmManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
             am != null && !am.canScheduleExactAlarms()
         } else false
+    }
+
+    val nextAlarm = remember(alarms, nowMillis) {
+        alarms.filter { it.isEnabled }
+            .minByOrNull { TimeUtils.nextAlarmTriggerMillis(it.hour, it.minute, it.repeatDaysCsv) }
+    }
+    val nextAlarmCountdown = remember(nextAlarm, nowMillis) {
+        if (nextAlarm == null) null
+        else {
+            val diffMin = ((TimeUtils.nextAlarmTriggerMillis(nextAlarm.hour, nextAlarm.minute, nextAlarm.repeatDaysCsv) - nowMillis) / 60_000L).coerceAtLeast(0L)
+            val hrs = diffMin / 60
+            val mins = diffMin % 60
+            when {
+                hrs > 0 -> "Rings in ${hrs}h ${mins}m"
+                mins > 0 -> "Rings in ${mins} min"
+                else -> "Rings very soon"
+            }
+        }
+    }
+
+    val dayOrder = remember {
+        listOf(
+            Calendar.MONDAY to "M",
+            Calendar.TUESDAY to "T",
+            Calendar.WEDNESDAY to "W",
+            Calendar.THURSDAY to "T",
+            Calendar.FRIDAY to "F",
+            Calendar.SATURDAY to "S",
+            Calendar.SUNDAY to "S"
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
             title = "Alarm Clock",
-            subtitle = "${alarms.count { it.isEnabled }} active alarms",
+            subtitle = "${alarms.count { it.isEnabled }} of ${alarms.size} active",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { editing = null; showEditor = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add alarm", tint = MaterialTheme.colorScheme.primary)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    IconButton(onClick = { editing = null; showEditor = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add alarm", tint = Color.White)
+                    }
                 }
             }
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Next Alarm Hero Card
+            item {
+                GradientHeroCard(
+                    colors = if (nextAlarm != null) listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
+                    else listOf(Color(0xFF1E293B), Color(0xFF334155))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.18f),
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = nextAlarmCountdown ?: "No active alarms",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = nextAlarm?.let { TimeUtils.formatTime12h(it.hour, it.minute) } ?: "--:--",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 38.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = nextAlarm?.label ?: "Tap + to schedule your next alarm",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (nextAlarm != null) Icons.Rounded.Alarm else Icons.Rounded.AlarmOff,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (needsExactAlarmPermission) {
                 item {
                     StyledCard(
                         modifier = Modifier.fillMaxWidth(),
-                        containerColor = MaterialTheme.colorScheme.errorContainer
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 "Exact Alarm permission needed",
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                             Text(
@@ -105,17 +242,16 @@ fun AlarmsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
-                            androidx.compose.material3.Button(
+                            Button(
                                 onClick = {
-                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                                        val intent = android.content.Intent(
-                                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
-                                        ).apply {
-                                            data = android.net.Uri.parse("package:${context.packageName}")
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                            data = Uri.parse("package:${context.packageName}")
                                         }
                                         context.startActivity(intent)
                                     }
-                                }
+                                },
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text("Enable Exact Alarms")
                             }
@@ -123,51 +259,127 @@ fun AlarmsScreen(
                     }
                 }
             }
+
             if (alarms.isEmpty()) {
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Alarm,
                         title = "No alarms set",
-                        subtitle = "Create custom repeating alarms with sound, snooze, and vibration.",
+                        subtitle = "Create custom repeating alarms with mobile ringtones, snooze, and vibration.",
                         buttonLabel = "Add Alarm",
                         onButtonClick = { editing = null; showEditor = true }
                     )
                 }
             } else {
                 items(alarms, key = { it.id }) { alarm ->
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
                     val soundLabel = remember(alarm.soundKey) {
-                        com.example.notifications.CustomRingtoneHelper.labelFor(ctx, alarm.soundKey)
+                        CustomRingtoneHelper.labelFor(context, alarm.soundKey)
                     }
-                    StyledCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                    val repeatSet = remember(alarm.repeatDaysCsv) {
+                        alarm.repeatDaysCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                    }
+                    val borderTint by animateColorAsState(
+                        targetValue = if (alarm.isEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                        label = "alarmBorder"
+                    )
+                    val cardTint by animateColorAsState(
+                        targetValue = if (alarm.isEnabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        label = "alarmBg"
+                    )
+                    val time12 = TimeUtils.formatTime12h(alarm.hour, alarm.minute)
+                    val parts = time12.split(" ")
+                    val digitsPart = parts.firstOrNull() ?: time12
+                    val amPmPart = parts.getOrNull(1).orEmpty()
+
+                    StyledCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = cardTint,
+                        borderColor = borderTint,
+                        onClick = { editing = alarm; showEditor = true }
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.Bottom) {
+                                        Text(
+                                            text = digitsPart,
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 34.sp,
+                                            color = if (alarm.isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (amPmPart.isNotBlank()) {
+                                            Text(
+                                                text = amPmPart,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (alarm.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(start = 6.dp, bottom = 5.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = TimeUtils.formatTime12h(alarm.hour, alarm.minute),
-                                        fontFamily = MonoFontFamily,
-                                        style = MaterialTheme.typography.headlineLarge,
+                                        alarm.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = if (alarm.isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(alarm.label, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "${TimeUtils.formatRepeatDaysSummary(alarm.repeatDaysCsv)} • Snooze ${alarm.snoozeMinutes}m • $soundLabel",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Switch(checked = alarm.isEnabled, onCheckedChange = { onToggle(alarm) })
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                IconButton(onClick = { editing = alarm; showEditor = true }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit alarm")
+                            Spacer(Modifier.height(12.dp))
+                            // Repeat Day Dot Indicators
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                dayOrder.forEach { (dayInt, letter) ->
+                                    val active = dayInt in repeatSet
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    active && alarm.isEnabled -> MaterialTheme.colorScheme.primary
+                                                    active -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            letter,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                                IconButton(onClick = { onDelete(alarm.id) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete alarm", tint = MaterialTheme.colorScheme.error)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                                    AccentBadge(soundLabel, MaterialTheme.colorScheme.primary, icon = Icons.Rounded.MusicNote)
+                                    AccentBadge("${alarm.snoozeMinutes}m", IndigoAccent, icon = Icons.Rounded.Snooze)
+                                    if (alarm.vibrateEnabled) {
+                                        AccentBadge("Vib", Color(0xFF0D9488), icon = Icons.Rounded.Vibration)
+                                    }
+                                }
+                                Row {
+                                    IconButton(onClick = { editing = alarm; showEditor = true }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit alarm", modifier = Modifier.size(19.dp))
+                                    }
+                                    IconButton(onClick = { onDelete(alarm.id) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete alarm", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                                    }
                                 }
                             }
                         }
@@ -189,6 +401,44 @@ fun AlarmsScreen(
     }
 }
 
+private fun countryFlagEmoji(country: String): String = when {
+    country.contains("India", true) -> "🇮🇳"
+    country.contains("United States", true) || country.contains("USA", true) -> "🇺🇸"
+    country.contains("United Kingdom", true) || country.contains("UK", true) -> "🇬🇧"
+    country.contains("Japan", true) -> "🇯🇵"
+    country.contains("UAE", true) || country.contains("Emirates", true) -> "🇦🇪"
+    country.contains("Singapore", true) -> "🇸🇬"
+    country.contains("Australia", true) -> "🇦🇺"
+    country.contains("France", true) -> "🇫🇷"
+    country.contains("Germany", true) -> "🇩🇪"
+    country.contains("Canada", true) -> "🇨🇦"
+    country.contains("China", true) -> "🇨🇳"
+    country.contains("Korea", true) -> "🇰🇷"
+    country.contains("Russia", true) -> "🇷🇺"
+    country.contains("Brazil", true) -> "🇧🇷"
+    country.contains("South Africa", true) -> "🇿🇦"
+    country.contains("Italy", true) -> "🇮🇹"
+    country.contains("Spain", true) -> "🇪🇸"
+    country.contains("Netherlands", true) -> "🇳🇱"
+    country.contains("Switzerland", true) -> "🇨🇭"
+    country.contains("Thailand", true) -> "🇹🇭"
+    country.contains("Indonesia", true) -> "🇮🇩"
+    country.contains("New Zealand", true) -> "🇳🇿"
+    country.contains("Saudi", true) -> "🇸🇦"
+    country.contains("Egypt", true) -> "🇪🇬"
+    country.contains("Turkey", true) -> "🇹🇷"
+    country.contains("Mexico", true) -> "🇲🇽"
+    country.contains("Argentina", true) -> "🇦🇷"
+    country.contains("Malaysia", true) -> "🇲🇾"
+    else -> "🌍"
+}
+
+private fun isDaytimeInZone(timeZoneId: String, nowMillis: Long): Boolean {
+    val cal = Calendar.getInstance(TimeZone.getTimeZone(timeZoneId)).apply { timeInMillis = nowMillis }
+    val hour = cal.get(Calendar.HOUR_OF_DAY)
+    return hour in 6..17
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorldClockScreen(
@@ -207,28 +457,83 @@ fun WorldClockScreen(
         }
     }
 
+    val localTzName = remember { TimeZone.getDefault().id }
+    val localDisplay = remember(nowMillis) { TimeUtils.worldClockInfo(localTzName, nowMillis) }
+    val localIsDay = remember(nowMillis) { isDaytimeInZone(localTzName, nowMillis) }
+
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
             title = "World Clock",
-            subtitle = "Accurate local times & day differences",
+            subtitle = "${clocks.size} saved global time zones",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showAddSheet = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add city", tint = MaterialTheme.colorScheme.primary)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    IconButton(onClick = { showAddSheet = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add city", tint = Color.White)
+                    }
                 }
             }
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Local Reference Time Hero Card
+            item {
+                GradientHeroCard(
+                    colors = if (localIsDay) listOf(DeepNavy, RoyalBlue, SkyBlue)
+                    else listOf(Color(0xFF090D24), Color(0xFF1E1B4B), Color(0xFF312E81))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(22.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Surface(color = Color.White.copy(alpha = 0.16f), shape = CircleShape) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (localIsDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                                        contentDescription = null,
+                                        tint = if (localIsDay) Color(0xFFFDE68A) else Color(0xFFC7D2FE),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Local Time", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = localDisplay.timeText,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 36.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${localDisplay.dateText} • $localTzName",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (clocks.isEmpty()) {
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Public,
                         title = "No cities saved",
-                        subtitle = "Add cities around the world to compare local times and dates.",
+                        subtitle = "Add cities around the world to compare local times, flags, and day/night status.",
                         buttonLabel = "Add City",
                         onButtonClick = { showAddSheet = true }
                     )
@@ -236,25 +541,42 @@ fun WorldClockScreen(
             } else {
                 items(clocks, key = { it.id }) { item ->
                     val info = TimeUtils.worldClockInfo(item.timeZoneId, nowMillis)
+                    val isDay = isDaytimeInZone(item.timeZoneId, nowMillis)
+                    val flag = remember(item.country) { countryFlagEmoji(item.country) }
+                    val accentColors = if (isDay) listOf(Color(0xFFF59E0B), Color(0xFFFBBF24))
+                    else listOf(Color(0xFF312E81), Color(0xFF6366F1))
+
                     StyledCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Brush.linearGradient(accentColors.map { it.copy(alpha = 0.16f) })),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = flag, fontSize = 26.sp)
+                            }
+                            Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.city, style = MaterialTheme.typography.titleLarge)
-                                Text(item.country, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(6.dp))
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        "${info.dayDifferenceLabel} • ${info.offsetLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(item.city, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                                        contentDescription = if (isDay) "Daytime" else "Nighttime",
+                                        tint = if (isDay) WarningAmber else IndigoAccent,
+                                        modifier = Modifier.size(16.dp)
                                     )
+                                }
+                                Text(item.country, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AccentBadge(info.dayDifferenceLabel, MaterialTheme.colorScheme.primary)
+                                    AccentBadge(info.offsetLabel, if (isDay) WarningAmber else IndigoAccent)
                                 }
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -262,13 +584,13 @@ fun WorldClockScreen(
                                     info.timeText,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.primary
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Text(info.dateText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(info.dateText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { onDeleteCity(item.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove city", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Remove city", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -284,39 +606,57 @@ fun WorldClockScreen(
             "${it.city}|${it.timeZoneId}" !in existingSet &&
                 (search.isBlank() || it.city.contains(search, true) || it.country.contains(search, true))
         }
-        ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-                Text("Add City", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(10.dp))
+        ModalBottomSheet(
+            onDismissRequest = { showAddSheet = false },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                Text("Add World City", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Compare local times and daylight across the globe", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     placeholder = { Text("Search city or country") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
                 LazyColumn(modifier = Modifier.height(340.dp)) {
                     items(options) { opt ->
                         val info = TimeUtils.worldClockInfo(opt.timeZoneId, nowMillis)
+                        val isDay = isDaytimeInZone(opt.timeZoneId, nowMillis)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable {
                                     onAddCity(opt.city, opt.country, opt.timeZoneId)
                                     showAddSheet = false
                                 }
-                                .padding(vertical = 12.dp),
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(opt.city, style = MaterialTheme.typography.titleMedium)
-                                Text(opt.country, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(countryFlagEmoji(opt.country), fontSize = 22.sp)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(opt.city, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(opt.country, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Text(info.timeText, fontFamily = MonoFontFamily, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(
+                                    imageVector = if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                                    contentDescription = null,
+                                    tint = if (isDay) WarningAmber else IndigoAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(info.timeText, fontFamily = MonoFontFamily, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }

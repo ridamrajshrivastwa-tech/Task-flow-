@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,32 +30,40 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,22 +71,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.auth.safeCurrentUser
 import com.example.data.local.UserPreferences
+import com.example.notifications.CustomRingtoneHelper
+import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.TaskFlowBrandMark
 import com.example.ui.navigation.TaskFlowRoutes
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.IndigoAccent
+import com.example.ui.theme.RoseAccent
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
-import com.example.auth.safeCurrentUser
+import com.example.ui.theme.SuccessEmerald
+import com.example.ui.theme.TealAccent
+import com.example.ui.theme.VioletAccent
+import com.example.ui.theme.WarningAmber
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+internal const val LOCAL_AVATAR_FILENAME = "taskflow_profile_avatar.jpg"
+
+internal fun localAvatarFile(context: Context): File = File(context.filesDir, LOCAL_AVATAR_FILENAME)
 
 @Composable
 fun ProfileAndSettingsScreen(
@@ -94,13 +127,43 @@ fun ProfileAndSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentUser = remember(context) { safeCurrentUser(context) }
-    val photoUrl = currentUser?.photoUrl?.toString()
+    val remotePhotoUrl = currentUser?.photoUrl?.toString()
+    var avatarVersion by remember { mutableIntStateOf(0) }
+    val localAvatar = remember(context, avatarVersion) {
+        localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
+    }
     val effectiveName = prefs.userName.ifBlank { currentUser?.displayName.orEmpty() }.ifBlank { "TaskFlow User" }
+    val totalItems = (totalCompleted + totalPending).coerceAtLeast(0)
+    val completionPct = if (totalItems > 0) (totalCompleted * 100) / totalItems else 0
 
     var showNameDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showSoundDialog by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dest = localAvatarFile(context)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        dest.exists() && dest.length() > 0L
+                    }.getOrDefault(false)
+                }
+                if (saved) {
+                    avatarVersion++
+                    Toast.makeText(context, "Profile picture updated!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not save profile picture.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -139,164 +202,371 @@ fun ProfileAndSettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Profile Header
+        // Page Header
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(listOf(RoyalBlue, ElectricBlue, SkyBlue)))
-                    .padding(20.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
+                Column {
+                    Text(
+                        text = "Profile & Settings",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Personalise your TaskFlow experience",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TaskFlowBrandMark(sizeDp = 38)
+            }
+        }
+
+        // Premium Profile Hero Card
+        item {
+            GradientHeroCard(
+                colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (!photoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = photoUrl,
-                                contentDescription = "Profile picture",
-                                contentScale = ContentScale.Crop,
+                        Box(
+                            modifier = Modifier
+                                .size(74.dp)
+                                .testTag("profile_avatar_button")
+                                .clickable {
+                                    avatarPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.22f),
+                                border = BorderStroke(2.dp, Color.White.copy(alpha = 0.65f)),
                                 modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
+                            ) {
+                                when {
+                                    localAvatar != null -> AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(localAvatar)
+                                            .setParameter("v", avatarVersion)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "Profile picture",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    !remotePhotoUrl.isNullOrBlank() -> AsyncImage(
+                                        model = remotePhotoUrl,
+                                        contentDescription = "Profile picture",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    else -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                        Text(
+                                            text = effectiveName.first().uppercase(),
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White,
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .align(Alignment.BottomEnd)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.CameraAlt,
+                                        contentDescription = "Change profile picture",
+                                        tint = RoyalBlue,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = effectiveName.first().uppercase(),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
+                                text = effectiveName,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Text(
+                                text = currentUser?.email?.takeIf { it.isNotBlank() }
+                                    ?: currentUser?.phoneNumber?.takeIf { it.isNotBlank() }
+                                    ?: "Local Offline Workspace",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.86f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                            ) {
+                                Text(
+                                    text = if (currentUser != null) "Cloud Synced" else "Offline Mode",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.18f),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            IconButton(
+                                onClick = { showNameDialog = true },
+                                modifier = Modifier.testTag("profile_edit_name_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = "Edit profile name",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = effectiveName,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "$totalCompleted completed • $totalPending pending",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
-                    }
-                    IconButton(onClick = { showNameDialog = true }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit profile name", tint = Color.White)
+
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ProfileStatTile("Completed", totalCompleted.toString(), Modifier.weight(1f))
+                        ProfileStatTile("Pending", totalPending.toString(), Modifier.weight(1f))
+                        ProfileStatTile("Score", "$completionPct%", Modifier.weight(1f))
                     }
                 }
             }
         }
 
-        // Account & Cloud Recovery Links
+        // Appearance Theme Cards
         item {
-            StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsNavRow("Account Settings", currentUser?.email ?: "Profile, sign out & privacy", Icons.Rounded.ManageAccounts) { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavRow("TaskFlow Recovery Centre", "30-day trash, cloud recovery & backups", Icons.Rounded.RestoreFromTrash) { onNavigate(TaskFlowRoutes.RECOVERY_CENTRE) }
-                }
-            }
-        }
-
-        // Quick Workspace Links
-        item {
-            StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsNavRow("Productivity Reports", "Charts & completion stats", Icons.Rounded.BarChart) { onNavigate(TaskFlowRoutes.REPORTS) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavRow("Smart Tools Hub", "Customise favourite tools", Icons.Rounded.GridView) { onNavigate(TaskFlowRoutes.TOOLS_HUB) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavRow("Reminders & History", "Manage upcoming & past alerts", Icons.Rounded.NotificationsActive) { onNavigate(TaskFlowRoutes.REMINDERS) }
-                }
-            }
-        }
-
-        // Theme Selector
-        item {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            SettingsCategoryLabel("Appearance")
             Spacer(Modifier.height(8.dp))
-            StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark").forEach { (mode, label) ->
-                        FilterChip(
-                            selected = prefs.themeMode == mode,
-                            onClick = { onSetThemeMode(mode) },
-                            label = { Text(label) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ThemePreviewCard(
+                    title = "Light",
+                    selected = prefs.themeMode == "LIGHT",
+                    icon = Icons.Rounded.LightMode,
+                    swatchBg = Color(0xFFF3F6FC),
+                    swatchBar = Color(0xFF2563EB),
+                    onClick = { onSetThemeMode("LIGHT") },
+                    modifier = Modifier.weight(1f).testTag("theme_light_card")
+                )
+                ThemePreviewCard(
+                    title = "Dark",
+                    selected = prefs.themeMode == "DARK",
+                    icon = Icons.Rounded.DarkMode,
+                    swatchBg = Color(0xFF0F192D),
+                    swatchBar = Color(0xFF60A5FA),
+                    onClick = { onSetThemeMode("DARK") },
+                    modifier = Modifier.weight(1f).testTag("theme_dark_card")
+                )
+                ThemePreviewCard(
+                    title = "System",
+                    selected = prefs.themeMode == "SYSTEM",
+                    icon = Icons.Rounded.BrightnessAuto,
+                    swatchBg = Color(0xFF1E3A5F),
+                    swatchBar = Color(0xFF38BDF8),
+                    onClick = { onSetThemeMode("SYSTEM") },
+                    modifier = Modifier.weight(1f).testTag("theme_system_card")
+                )
             }
         }
 
-        // Notifications & Sound & Privacy
+        // Account & Cloud
         item {
-            Text("Preferences", style = MaterialTheme.typography.titleMedium)
+            SettingsCategoryLabel("Account & Cloud")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    SettingsSwitchRow("Notifications", "Enable reminder & timer alerts", Icons.Rounded.Notifications, prefs.notificationsEnabled, onSetNotifications)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsSwitchRow("Vibration", "Vibrate on alarms & alerts", Icons.Rounded.VolumeUp, prefs.vibrationEnabled, onSetVibration)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavRow(
-                        "Default Sound",
-                        com.example.notifications.CustomRingtoneHelper.labelFor(context, prefs.defaultSoundKey),
-                        Icons.Rounded.VolumeUp
-                    ) { showSoundDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavRow("Language", prefs.language, Icons.Rounded.Language) { showLangDialog = true }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsSwitchRow("Privacy Mode", "Hide reminder text on lock screen", Icons.Rounded.PrivacyTip, prefs.privacyHidePreviews, onSetPrivacyHide)
+                        title = "Account Settings",
+                        subtitle = currentUser?.email ?: "Profile, sign out & privacy",
+                        icon = Icons.Rounded.ManageAccounts,
+                        accent = ElectricBlue
+                    ) { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Recovery Centre",
+                        subtitle = "30-day trash, cloud recovery & backups",
+                        icon = Icons.Rounded.RestoreFromTrash,
+                        accent = TealAccent
+                    ) { onNavigate(TaskFlowRoutes.RECOVERY_CENTRE) }
                 }
             }
         }
 
-        // Backup & Restore + About
+        // Workspace
         item {
-            Text("Data & About", style = MaterialTheme.typography.titleMedium)
+            SettingsCategoryLabel("Workspace")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    SettingsNavRow("Backup Data (JSON)", "Export all TaskFlow records", Icons.Rounded.CloudUpload) {
-                        exportLauncher.launch("taskflow_backup.json")
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavRow("Restore Data", "Import from a backup file", Icons.Rounded.CloudDownload) {
-                        restoreLauncher.launch(arrayOf("application/json", "*/*"))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavRow("About TaskFlow", "Version 1.0 • Plan. Organise. Achieve.", Icons.Rounded.Info) { showAboutDialog = true }
+                    SettingsNavRow(
+                        title = "Productivity Reports",
+                        subtitle = "Charts, streaks & completion stats",
+                        icon = Icons.Rounded.BarChart,
+                        accent = IndigoAccent
+                    ) { onNavigate(TaskFlowRoutes.REPORTS) }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Smart Tools Hub",
+                        subtitle = "Customise favourite tools on Home",
+                        icon = Icons.Rounded.GridView,
+                        accent = VioletAccent
+                    ) { onNavigate(TaskFlowRoutes.TOOLS_HUB) }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Reminders & History",
+                        subtitle = "Manage upcoming & past alerts",
+                        icon = Icons.Rounded.NotificationsActive,
+                        accent = WarningAmber
+                    ) { onNavigate(TaskFlowRoutes.REMINDERS) }
                 }
+            }
+        }
+
+        // Notifications & Sound
+        item {
+            SettingsCategoryLabel("Notifications & Sound")
+            Spacer(Modifier.height(8.dp))
+            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsSwitchRow(
+                        title = "Notifications",
+                        subtitle = "Enable reminder & timer alerts",
+                        icon = Icons.Rounded.Notifications,
+                        accent = ElectricBlue,
+                        checked = prefs.notificationsEnabled,
+                        onChange = onSetNotifications
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "Vibration",
+                        subtitle = "Vibrate on alarms & alerts",
+                        icon = Icons.Rounded.Vibration,
+                        accent = CyanAccent,
+                        checked = prefs.vibrationEnabled,
+                        onChange = onSetVibration
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Default Sound",
+                        subtitle = CustomRingtoneHelper.labelFor(context, prefs.defaultSoundKey),
+                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        accent = RoseAccent
+                    ) { showSoundDialog = true }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "App Language",
+                        subtitle = prefs.language,
+                        icon = Icons.Rounded.Language,
+                        accent = SuccessEmerald
+                    ) { showLangDialog = true }
+                }
+            }
+        }
+
+        // Privacy & Data
+        item {
+            SettingsCategoryLabel("Privacy & Data")
+            Spacer(Modifier.height(8.dp))
+            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsSwitchRow(
+                        title = "Privacy Mode",
+                        subtitle = "Hide reminder text on lock screen",
+                        icon = Icons.Rounded.PrivacyTip,
+                        accent = VioletAccent,
+                        checked = prefs.privacyHidePreviews,
+                        onChange = onSetPrivacyHide
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Backup Data (JSON)",
+                        subtitle = "Export all TaskFlow records",
+                        icon = Icons.Rounded.CloudUpload,
+                        accent = TealAccent
+                    ) { exportLauncher.launch("taskflow_backup.json") }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Restore Data",
+                        subtitle = "Import from a backup file",
+                        icon = Icons.Rounded.CloudDownload,
+                        accent = ElectricBlue
+                    ) { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
+                }
+            }
+        }
+
+        // About
+        item {
+            SettingsCategoryLabel("About")
+            Spacer(Modifier.height(8.dp))
+            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsNavRow(
+                    title = "About TaskFlow",
+                    subtitle = "Version 1.0 • Plan. Organise. Achieve.",
+                    icon = Icons.Rounded.Info,
+                    accent = RoyalBlue
+                ) { showAboutDialog = true }
             }
         }
     }
 
     if (showNameDialog) {
-        var nameInput by remember { mutableStateOf(prefs.userName) }
+        var nameInput by remember { mutableStateOf(effectiveName) }
         AlertDialog(
             onDismissRequest = { showNameDialog = false },
-            title = { Text("Your Name") },
+            title = { Text("Edit Display Name", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
                     label = { Text("Display name") },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                Button(onClick = { onSetUserName(nameInput); showNameDialog = false }) { Text("Save") }
+                Button(onClick = {
+                    if (nameInput.isNotBlank()) onSetUserName(nameInput.trim())
+                    showNameDialog = false
+                }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showNameDialog = false }) { Text("Cancel") } }
         )
@@ -307,31 +577,60 @@ fun ProfileAndSettingsScreen(
             ActivityResultContracts.OpenDocument()
         ) { uri ->
             if (uri != null) {
-                com.example.notifications.CustomRingtoneHelper.persistUriPermission(context, uri)
-                onSetSoundKey(com.example.notifications.CustomRingtoneHelper.encodeCustomUri(uri))
+                CustomRingtoneHelper.persistUriPermission(context, uri)
+                onSetSoundKey(CustomRingtoneHelper.encodeCustomUri(uri))
                 showSoundDialog = false
             }
         }
         AlertDialog(
             onDismissRequest = { showSoundDialog = false },
-            title = { Text("Default Notification Sound") },
+            icon = { Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Default Notification Sound", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("default" to "Default Notification", "chime" to "Soft Chime", "bell" to "Alarm Bell", "ring" to "Classic Ring").forEach { (k, label) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { onSetSoundKey(k); showSoundDialog = false }.padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    listOf(
+                        "default" to "Default Notification",
+                        "chime" to "Soft Chime",
+                        "bell" to "Alarm Bell",
+                        "ring" to "Classic Ring"
+                    ).forEach { (k, label) ->
+                        val selected = prefs.defaultSoundKey == k
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetSoundKey(k); showSoundDialog = false }
                         ) {
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                            if (prefs.defaultSoundKey == k) Text("Selected", color = ElectricBlue, style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                if (selected) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    TextButton(
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Button(
                         onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Choose Ringtone from Mobile Files")
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Choose Ringtone from Files")
                     }
                 }
             },
@@ -342,16 +641,33 @@ fun ProfileAndSettingsScreen(
     if (showLangDialog) {
         AlertDialog(
             onDismissRequest = { showLangDialog = false },
-            title = { Text("App Language") },
+            title = { Text("App Language", fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("English", "Hindi").forEach { lang ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { onSetLanguage(lang); showLangDialog = false }.padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        val selected = prefs.language == lang
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetLanguage(lang); showLangDialog = false }
                         ) {
-                            Text(lang, style = MaterialTheme.typography.bodyLarge)
-                            if (prefs.language == lang) Text("Selected", color = ElectricBlue, style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(lang, style = MaterialTheme.typography.bodyLarge)
+                                if (selected) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -363,11 +679,11 @@ fun ProfileAndSettingsScreen(
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
-            icon = { TaskFlowBrandMark(sizeDp = 48) },
-            title = { Text("TaskFlow") },
+            icon = { TaskFlowBrandMark(sizeDp = 52) },
+            title = { Text("TaskFlow", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Plan. Organise. Achieve.\n\nVersion 1.0.0\nAll-in-one productivity suite with local Room storage, smart reminders, alarms, calendar, world clock, focus timer, habits, Indian city weather, and an AI voice assistant.",
+                    "Plan. Organise. Achieve.\n\nVersion 1.0.0\nAll-in-one productivity suite with reminders, alarms, calendar, world clock, timer, stopwatch, focus mode, habits, notes, live Indian weather, recovery centre, reports, and an AI voice assistant.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -377,35 +693,192 @@ fun ProfileAndSettingsScreen(
 }
 
 @Composable
-private fun SettingsNavRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun ProfileStatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+        modifier = modifier
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f)
+            )
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun SettingsSwitchRow(title: String, subtitle: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ThemePreviewCard(
+    title: String,
+    selected: Boolean,
+    icon: ImageVector,
+    swatchBg: Color,
+    swatchBar: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val border by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        label = "themeBorder"
+    )
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, border),
+        shadowElevation = if (selected) 4.dp else 1.dp,
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(swatchBg)
+                    .padding(8.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(swatchBar)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.85f)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(swatchBar.copy(alpha = 0.35f))
+                    )
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = swatchBar,
+                    modifier = Modifier.size(16.dp).align(Alignment.BottomEnd)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 68.dp),
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
+private fun SettingsIconSquircle(icon: ImageVector, accent: Color) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        SettingsIconSquircle(icon = icon, accent = accent)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SettingsIconSquircle(icon = icon, accent = accent)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }

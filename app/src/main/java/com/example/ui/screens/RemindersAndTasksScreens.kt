@@ -1,12 +1,21 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -23,8 +33,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -34,8 +46,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,19 +57,52 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
+import com.example.ui.components.AccentBadge
+import com.example.ui.components.AnimatedProgressRing
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.PriorityPill
 import com.example.ui.components.ReminderEditorSheet
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
 import com.example.ui.components.TaskEditorSheet
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.DangerRose
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.IndigoAccent
+import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SuccessEmerald
+import com.example.ui.theme.TealAccent
+import com.example.ui.theme.VioletAccent
+import com.example.ui.theme.WarningAmber
 import com.example.util.TimeUtils
+import java.util.Calendar
+
+private fun priorityStripeColor(priority: String): Color = when (priority.uppercase()) {
+    "HIGH" -> DangerRose
+    "LOW" -> SuccessEmerald
+    else -> WarningAmber
+}
+
+private fun categoryAccentColor(category: String): Color = when (category.lowercase()) {
+    "work" -> ElectricBlue
+    "study" -> IndigoAccent
+    "personal" -> VioletAccent
+    "health" -> SuccessEmerald
+    "shopping" -> WarningAmber
+    "bills", "finance" -> TealAccent
+    else -> CyanAccent
+}
 
 @Composable
 fun RemindersScreen(
@@ -71,39 +118,173 @@ fun RemindersScreen(
     var query by remember { mutableStateOf("") }
     var priorityFilter by remember { mutableStateOf("ALL") }
     var categoryFilter by remember { mutableStateOf("ALL") }
+    var selectedDateKey by remember { mutableStateOf("ALL") }
     var editing by remember { mutableStateOf<ReminderEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
-    val filtered = remember(reminders, tab, query, priorityFilter, categoryFilter) {
+    val upcomingDays = remember {
+        val list = mutableListOf<String>()
+        val cal = Calendar.getInstance()
+        repeat(7) {
+            list.add(TimeUtils.formatDateKey(cal.timeInMillis))
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        list
+    }
+    val todayKey = remember { TimeUtils.todayDateKey() }
+
+    val upcomingCount = remember(reminders) { reminders.count { !it.isCompleted } }
+    val todayCount = remember(reminders, todayKey) {
+        reminders.count { !it.isCompleted && TimeUtils.formatDateKey(it.snoozedUntilMillis ?: it.triggerAtMillis) == todayKey }
+    }
+    val highCount = remember(reminders) { reminders.count { !it.isCompleted && it.priority == "HIGH" } }
+
+    val filtered = remember(reminders, tab, query, priorityFilter, categoryFilter, selectedDateKey) {
         val q = query.trim()
         reminders.filter { r ->
             val tabOk = if (tab == "UPCOMING") !r.isCompleted else r.isCompleted
             val prioOk = priorityFilter == "ALL" || r.priority == priorityFilter
             val catOk = categoryFilter == "ALL" || r.category.equals(categoryFilter, ignoreCase = true)
+            val dateOk = selectedDateKey == "ALL" ||
+                TimeUtils.formatDateKey(r.snoozedUntilMillis ?: r.triggerAtMillis) == selectedDateKey
             val qOk = q.isEmpty() ||
                 r.title.contains(q, ignoreCase = true) ||
                 r.description.contains(q, ignoreCase = true) ||
                 r.category.contains(q, ignoreCase = true)
-            tabOk && prioOk && catOk && qOk
+            tabOk && prioOk && catOk && dateOk && qOk
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         SubScreenTopBar(
             title = "Smart Reminders",
-            subtitle = "${reminders.count { !it.isCompleted }} upcoming • ${reminders.count { it.isCompleted }} completed",
+            subtitle = "$upcomingCount upcoming • $todayCount due today",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { editing = null; showEditor = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add reminder", tint = MaterialTheme.colorScheme.primary)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    IconButton(onClick = { editing = null; showEditor = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add reminder", tint = Color.White)
+                    }
                 }
             }
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Gradient Summary Header
+            item {
+                GradientHeroCard(
+                    colors = listOf(Color(0xFF0F2557), RoyalBlue, ElectricBlue),
+                    cornerRadius = 24.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Stay Ahead of Schedule",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (todayCount > 0) "$todayCount alert${if (todayCount == 1) "" else "s"} scheduled today"
+                                else "All clear for today!",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MiniHeroStat("$upcomingCount", "Active")
+                            MiniHeroStat("$highCount", "High")
+                        }
+                    }
+                }
+            }
+
+            // Horizontal Calendar Day Selector Strip
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val allSelected = selectedDateKey == "ALL"
+                    Surface(
+                        onClick = { selectedDateKey = "ALL" },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("ALL", style = MaterialTheme.typography.labelSmall, color = if (allSelected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Days", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (allSelected) Color.White else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    upcomingDays.forEach { key ->
+                        val active = selectedDateKey == key
+                        val countForDay = reminders.count { !it.isCompleted && TimeUtils.formatDateKey(it.snoozedUntilMillis ?: it.triggerAtMillis) == key }
+                        Surface(
+                            onClick = { selectedDateKey = if (active) "ALL" else key },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    if (key == todayKey) "TOD" else TimeUtils.formatDayLetter(key),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    TimeUtils.formatDayNumber(key),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                countForDay == 0 -> Color.Transparent
+                                                active -> Color.White
+                                                else -> ElectricBlue
+                                            }
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Search + Segmented Tab + Filters
             item {
                 OutlinedTextField(
                     value = query,
@@ -111,23 +292,35 @@ fun RemindersScreen(
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     placeholder = { Text("Search reminders...") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(10.dp))
+                SegmentedPillRow(
+                    options = listOf("UPCOMING" to "Upcoming", "HISTORY" to "Completed"),
+                    selectedKey = tab,
+                    onSelect = { tab = it }
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == "UPCOMING", onClick = { tab = "UPCOMING" }, label = { Text("Upcoming") })
-                    FilterChip(selected = tab == "HISTORY", onClick = { tab = "HISTORY" }, label = { Text("History") })
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("ALL" to "All", "HIGH" to "High", "MEDIUM" to "Medium", "LOW" to "Low").forEach { (k, label) ->
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("ALL" to "All Priorities", "HIGH" to "High", "MEDIUM" to "Medium", "LOW" to "Low").forEach { (k, label) ->
                         FilterChip(selected = priorityFilter == k, onClick = { priorityFilter = k }, label = { Text(label) })
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("ALL" to "All Categories", "Personal" to "Personal", "Work" to "Work", "Study" to "Study", "Health" to "Health", "Shopping" to "Shopping", "Bills" to "Bills").forEach { (k, label) ->
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("ALL" to "All", "Personal" to "Personal", "Work" to "Work", "Study" to "Study", "Health" to "Health", "Shopping" to "Shopping", "Bills" to "Bills").forEach { (k, label) ->
                         FilterChip(selected = categoryFilter == k, onClick = { categoryFilter = k }, label = { Text(label) })
                     }
                 }
@@ -138,65 +331,115 @@ fun RemindersScreen(
                     EmptyStateCard(
                         icon = Icons.Rounded.NotificationsActive,
                         title = if (tab == "UPCOMING") "No upcoming reminders" else "No completed history yet",
-                        subtitle = "Create a reminder with custom repeat, priority, and notification sound.",
+                        subtitle = "Create a reminder with custom repeat, priority, and mobile ringtone.",
                         buttonLabel = "Add Reminder",
                         onButtonClick = { editing = null; showEditor = true }
                     )
                 }
             } else {
                 items(filtered, key = { it.id }) { r ->
-                    StyledCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onToggleComplete(r) }) {
-                                    Icon(
-                                        imageVector = if (r.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                        contentDescription = "Toggle reminder",
-                                        tint = if (r.isCompleted) SuccessEmerald else MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = r.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        textDecoration = if (r.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                                    )
-                                    Text(
-                                        text = "${TimeUtils.formatShortDateTime(r.snoozedUntilMillis ?: r.triggerAtMillis)} • ${r.category}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (r.description.isNotBlank()) {
-                                        Text(r.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val stripeColor = if (r.isCompleted) SuccessEmerald else priorityStripeColor(r.priority)
+                    val checkScale by animateFloatAsState(
+                        targetValue = if (r.isCompleted) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "remCheck"
+                    )
+                    StyledCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (r.isCompleted) 0.78f else 1f),
+                        onClick = { editing = r; showEditor = true }
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(5.dp)
+                                    .fillMaxHeight()
+                                    .background(stripeColor)
+                            )
+                            Column(modifier = Modifier.weight(1f).padding(start = 8.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onToggleComplete(r) },
+                                        modifier = Modifier.scale(checkScale)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (r.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                            contentDescription = "Toggle reminder",
+                                            tint = if (r.isCompleted) SuccessEmerald else stripeColor,
+                                            modifier = Modifier.size(26.dp)
+                                        )
                                     }
-                                }
-                                PriorityPill(r.priority)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (r.recurrence != "NONE") {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
-                                        Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(r.recurrence.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                } else Spacer(Modifier.width(1.dp))
-                                Row {
-                                    if (!r.isCompleted) {
-                                        TextButton(onClick = { onSnooze(r, 10) }) {
-                                            Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = r.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textDecoration = if (r.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Spacer(Modifier.width(4.dp))
-                                            Text("10m")
+                                            Text(
+                                                text = TimeUtils.formatShortDateTime(r.snoozedUntilMillis ?: r.triggerAtMillis),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (r.description.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                r.description,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
-                                    IconButton(onClick = { editing = r; showEditor = true }) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit reminder", modifier = Modifier.size(20.dp))
+                                    PriorityPill(r.priority)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        AccentBadge(r.category, categoryAccentColor(r.category))
+                                        if (r.recurrence != "NONE") {
+                                            AccentBadge(
+                                                text = r.recurrence.lowercase().replaceFirstChar { it.uppercase() },
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                icon = Icons.Rounded.Repeat
+                                            )
+                                        }
                                     }
-                                    IconButton(onClick = { onDelete(r.id) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete reminder", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (!r.isCompleted) {
+                                            Surface(
+                                                onClick = { onSnooze(r, 10) },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(Icons.Rounded.Snooze, contentDescription = "Snooze 10 minutes", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                                    Spacer(Modifier.width(3.dp))
+                                                    Text("10m", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        }
+                                        IconButton(onClick = { editing = r; showEditor = true }) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Edit reminder", modifier = Modifier.size(19.dp))
+                                        }
+                                        IconButton(onClick = { onDelete(r.id) }) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete reminder", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                                        }
                                     }
                                 }
                             }
@@ -230,68 +473,125 @@ fun TasksScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") } // ALL, PENDING, DONE
+    var categoryFilter by remember { mutableStateOf("ALL") }
     var editing by remember { mutableStateOf<TaskEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
-    val completedCount = tasks.count { it.isCompleted }
+    val completedCount = remember(tasks) { tasks.count { it.isCompleted } }
+    val highPending = remember(tasks) { tasks.count { !it.isCompleted && it.priority == "HIGH" } }
     val progress = if (tasks.isEmpty()) 0f else completedCount.toFloat() / tasks.size.toFloat()
 
-    val filtered = remember(tasks, query, filter) {
+    val filtered = remember(tasks, query, filter, categoryFilter) {
         tasks.filter { t ->
-            val matchesQuery = query.isBlank() || t.title.contains(query, ignoreCase = true) || t.category.contains(query, ignoreCase = true)
+            val matchesQuery = query.isBlank() || t.title.contains(query, true) || t.category.contains(query, true) || t.description.contains(query, true)
+            val matchesCat = categoryFilter == "ALL" || t.category.equals(categoryFilter, true)
             val matchesFilter = when (filter) {
                 "PENDING" -> !t.isCompleted
                 "DONE" -> t.isCompleted
                 else -> true
             }
-            matchesQuery && matchesFilter
+            matchesQuery && matchesCat && matchesFilter
         }
+    }
+
+    val grouped = remember(filtered) {
+        filtered.groupBy { it.category.ifBlank { "General" } }.entries.sortedBy { it.key }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
-            title = "Task Manager",
+            title = "Task Board",
             subtitle = "$completedCount of ${tasks.size} completed",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { editing = null; showEditor = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add task", tint = MaterialTheme.colorScheme.primary)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    IconButton(onClick = { editing = null; showEditor = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add task", tint = Color.White)
+                    }
                 }
             }
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Hero Progress Board Card
             item {
                 StyledCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Overall Progress", style = MaterialTheme.typography.titleSmall)
-                            Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnimatedProgressRing(
+                            progress = progress,
+                            size = 86.dp,
+                            strokeWidth = 9.dp,
+                            activeColor = SuccessEmerald
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
-                        )
+                        Spacer(Modifier.width(18.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Board Progress", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = SuccessEmerald,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AccentBadge("${tasks.size - completedCount} Open", ElectricBlue)
+                                if (highPending > 0) {
+                                    AccentBadge("$highPending High", DangerRose, icon = Icons.Rounded.PriorityHigh)
+                                }
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+            }
+
+            item {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     placeholder = { Text("Search tasks or categories...") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(10.dp))
+                SegmentedPillRow(
+                    options = listOf("ALL" to "All", "PENDING" to "Pending", "DONE" to "Completed"),
+                    selectedKey = filter,
+                    onSelect = { filter = it }
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("ALL" to "All", "PENDING" to "Pending", "DONE" to "Completed").forEach { (k, label) ->
-                        FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("ALL", "Work", "Study", "Personal", "Shopping", "Health", "Finance").forEach { cat ->
+                        FilterChip(
+                            selected = categoryFilter == cat,
+                            onClick = { categoryFilter = cat },
+                            label = { Text(if (cat == "ALL") "All Sections" else cat) }
+                        )
                     }
                 }
             }
@@ -301,51 +601,96 @@ fun TasksScreen(
                     EmptyStateCard(
                         icon = Icons.Rounded.TaskAlt,
                         title = "No matching tasks",
-                        subtitle = "Add a task with a deadline, priority, and category.",
+                        subtitle = "Add a task with a deadline, priority, and category section.",
                         buttonLabel = "Add Task",
                         onButtonClick = { editing = null; showEditor = true }
                     )
                 }
             } else {
-                items(filtered, key = { it.id }) { t ->
-                    StyledCard(modifier = Modifier.fillMaxWidth()) {
+                grouped.forEach { (categoryName, catTasks) ->
+                    val catColor = categoryAccentColor(categoryName)
+                    item(key = "header_$categoryName") {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                         ) {
-                            IconButton(onClick = { onToggleComplete(t) }) {
-                                Icon(
-                                    imageVector = if (t.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                    contentDescription = "Complete task",
-                                    tint = if (t.isCompleted) SuccessEmerald else MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = t.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    textDecoration = if (t.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                                )
-                                Text(
-                                    text = buildString {
-                                        append(t.category)
-                                        t.dueAtMillis?.let { append(" • Due ${TimeUtils.formatShortDate(it)}") }
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (t.description.isNotBlank()) {
-                                    Text(t.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(catColor)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = categoryName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            AccentBadge("${catTasks.count { it.isCompleted }}/${catTasks.size}", catColor)
+                        }
+                    }
+                    items(catTasks, key = { it.id }) { t ->
+                        val bgTint by animateColorAsState(
+                            targetValue = if (t.isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surface,
+                            label = "taskBg"
+                        )
+                        val checkScale by animateFloatAsState(
+                            targetValue = if (t.isCompleted) 1.1f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "taskCheck"
+                        )
+                        StyledCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = bgTint,
+                            onClick = { editing = t; showEditor = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { onToggleComplete(t) },
+                                    modifier = Modifier.scale(checkScale)
+                                ) {
+                                    Icon(
+                                        imageVector = if (t.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = "Complete task",
+                                        tint = if (t.isCompleted) SuccessEmerald else catColor,
+                                        modifier = Modifier.size(26.dp)
+                                    )
                                 }
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                PriorityPill(t.priority)
-                                Row {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = t.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textDecoration = if (t.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                        color = if (t.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (t.description.isNotBlank()) {
+                                        Text(
+                                            t.description,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        PriorityPill(t.priority)
+                                        t.dueAtMillis?.let { due ->
+                                            AccentBadge("Due ${TimeUtils.formatShortDate(due)}", catColor, icon = Icons.Rounded.Schedule)
+                                        }
+                                    }
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
                                     IconButton(onClick = { editing = t; showEditor = true }) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit task", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit task", modifier = Modifier.size(19.dp))
                                     }
                                     IconButton(onClick = { onDelete(t.id) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete task", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete task", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                                     }
                                 }
                             }
@@ -365,5 +710,67 @@ fun TasksScreen(
                 showEditor = false
             }
         )
+    }
+}
+
+@Composable
+private fun MiniHeroStat(value: String, label: String) {
+    Surface(
+        color = Color.White.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+        }
+    }
+}
+
+@Composable
+fun SegmentedPillRow(
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(modifier = Modifier.padding(4.dp)) {
+            options.forEach { (key, label) ->
+                val selected = key == selectedKey
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    label = "segBg"
+                )
+                Surface(
+                    onClick = { onSelect(key) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = bg,
+                    shadowElevation = if (selected) 2.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }

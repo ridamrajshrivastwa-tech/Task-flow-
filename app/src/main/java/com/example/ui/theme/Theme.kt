@@ -21,10 +21,12 @@ private val TaskFlowLightColors = lightColorScheme(
     onPrimaryContainer = DeepNavy,
     secondary = SkyBlue,
     onSecondary = CrispWhite,
-    secondaryContainer = Color(0xFFE0F2FE),
+    secondaryContainer = CyanSoft,
     onSecondaryContainer = Color(0xFF0C4A6E),
     tertiary = IndigoAccent,
     onTertiary = CrispWhite,
+    tertiaryContainer = IndigoSoft,
+    onTertiaryContainer = Color(0xFF1E1B4B),
     background = PorcelainBackground,
     onBackground = SlateInk,
     surface = CrispWhite,
@@ -32,7 +34,7 @@ private val TaskFlowLightColors = lightColorScheme(
     surfaceVariant = Color(0xFFEDF2FA),
     onSurfaceVariant = SlateMuted,
     outline = SoftBlueBorder,
-    outlineVariant = Color(0xFFE6EEF9),
+    outlineVariant = Color(0xFFE3ECFA),
     error = DangerRose,
     onError = CrispWhite,
     errorContainer = DangerSoft,
@@ -50,6 +52,8 @@ private val TaskFlowDarkColors = darkColorScheme(
     onSecondaryContainer = Color(0xFFE0F2FE),
     tertiary = Color(0xFF818CF8),
     onTertiary = MidnightCanvas,
+    tertiaryContainer = Color(0xFF232559),
+    onTertiaryContainer = Color(0xFFE0E7FF),
     background = MidnightCanvas,
     onBackground = DarkInk,
     surface = MidnightSurface,
@@ -57,31 +61,36 @@ private val TaskFlowDarkColors = darkColorScheme(
     surfaceVariant = MidnightElevated,
     onSurfaceVariant = DarkMuted,
     outline = MidnightBorder,
-    outlineVariant = Color(0xFF1D2C47),
+    outlineVariant = Color(0xFF1B2B49),
     error = Color(0xFFF87171),
     onError = MidnightCanvas,
-    errorContainer = Color(0xFF511C21),
+    errorContainer = DangerDarkSoft,
     onErrorContainer = Color(0xFFFECACA)
 )
 
 private val TaskFlowShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
+
+@Composable
+fun isTaskFlowDark(themeMode: String): Boolean {
+    val systemDark = isSystemInDarkTheme()
+    return when (themeMode.uppercase()) {
+        "LIGHT" -> false
+        "DARK" -> true
+        else -> systemDark
+    }
+}
 
 @Composable
 fun TaskFlowTheme(
     themeMode: String = "SYSTEM",
     content: @Composable () -> Unit
 ) {
-    val systemDark = isSystemInDarkTheme()
-    val darkTheme = when (themeMode.uppercase()) {
-        "LIGHT" -> false
-        "DARK" -> true
-        else -> systemDark
-    }
+    val darkTheme = isTaskFlowDark(themeMode)
     val colorScheme = if (darkTheme) TaskFlowDarkColors else TaskFlowLightColors
 
     val view = LocalView.current

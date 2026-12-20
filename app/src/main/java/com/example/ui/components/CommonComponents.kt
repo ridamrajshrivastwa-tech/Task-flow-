@@ -1,16 +1,24 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -39,6 +47,7 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbCloudy
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,8 +60,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -60,29 +73,40 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.navigation.TaskFlowRoutes
+import com.example.ui.theme.DangerDarkSoft
 import com.example.ui.theme.DangerRose
 import com.example.ui.theme.DangerSoft
+import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.SuccessDarkSoft
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.WarningDarkSoft
 import com.example.ui.theme.WarningSoft
 
 @Composable
 fun TaskFlowBrandMark(sizeDp: Int = 40, modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(id = R.drawable.ic_taskflow_mark),
-        contentDescription = "TaskFlow logo",
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-            .size(sizeDp.dp)
-            .clip(RoundedCornerShape((sizeDp * 0.28f).dp))
-    )
+    Surface(
+        modifier = modifier.size(sizeDp.dp),
+        shape = RoundedCornerShape((sizeDp * 0.28f).dp),
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+        color = RoyalBlue
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_taskflow_mark),
+            contentDescription = "TaskFlow logo",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }
 
 @Composable
@@ -101,23 +125,36 @@ fun SubScreenTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("top_bar_back_button")
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 1.dp,
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("top_bar_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
-            Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -138,27 +175,104 @@ fun SubScreenTopBar(
 }
 
 @Composable
+fun GradientHeroCard(
+    modifier: Modifier = Modifier,
+    colors: List<Color> = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue),
+    cornerRadius: Dp = 26.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(cornerRadius),
+                ambientColor = RoyalBlue.copy(alpha = 0.25f),
+                spotColor = ElectricBlue.copy(alpha = 0.25f)
+            )
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(Brush.linearGradient(colors))
+    ) {
+        // Subtle ambient orbs for depth without clutter
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f),
+                radius = size.minDimension * 0.65f,
+                center = Offset(size.width * 0.92f, size.height * 0.12f)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.06f),
+                radius = size.minDimension * 0.48f,
+                center = Offset(size.width * 0.08f, size.height * 0.95f)
+            )
+        }
+        content()
+    }
+}
+
+@Composable
+fun AnimatedProgressRing(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    size: Dp = 84.dp,
+    strokeWidth: Dp = 9.dp,
+    activeColor: Color = ElectricBlue,
+    trackColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    centerContent: @Composable BoxScope.() -> Unit
+) {
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 650),
+        label = "ringProgress"
+    )
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = strokeWidth.toPx()
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = activeColor,
+                startAngle = -90f,
+                sweepAngle = 360f * animated,
+                useCenter = false,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+        centerContent()
+    }
+}
+
+@Composable
 fun TaskFlowBottomBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     onAddClick: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 10.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        tonalElevation = 4.dp,
+        shadowElevation = 14.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp)
-                .padding(horizontal = 6.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(74.dp)
+                .padding(horizontal = 8.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.Center),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -189,12 +303,17 @@ fun TaskFlowBottomBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
-                            .shadow(8.dp, CircleShape, ambientColor = ElectricBlue, spotColor = ElectricBlue)
-                            .clip(CircleShape)
+                            .size(56.dp)
+                            .shadow(
+                                10.dp,
+                                RoundedCornerShape(19.dp),
+                                ambientColor = ElectricBlue.copy(alpha = 0.5f),
+                                spotColor = ElectricBlue.copy(alpha = 0.5f)
+                            )
+                            .clip(RoundedCornerShape(19.dp))
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(RoyalBlue, ElectricBlue, SkyBlue)
+                                    colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
                                 )
                             )
                             .clickable(onClick = onAddClick)
@@ -246,6 +365,11 @@ private fun BottomNavTab(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "navTint"
     )
+    val pillWidth by animateDpAsState(
+        targetValue = if (selected) 52.dp else 32.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "navPillWidth"
+    )
     Column(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -258,9 +382,10 @@ private fun BottomNavTab(
     ) {
         Box(
             modifier = Modifier
+                .width(pillWidth)
+                .height(30.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -275,7 +400,7 @@ private fun BottomNavTab(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = tint,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
     }
@@ -296,6 +421,7 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
         )
         if (actionLabel != null && onAction != null) {
@@ -304,7 +430,7 @@ fun SectionHeader(
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onAction)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -322,31 +448,66 @@ fun StyledCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    elevation: Dp = 2.dp,
     content: @Composable () -> Unit
 ) {
     val cardModifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     Surface(
         modifier = cardModifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 1.dp,
-        shadowElevation = 2.dp
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = if (elevation > 0.dp) 1.dp else 0.dp,
+        shadowElevation = elevation
     ) {
         content()
     }
 }
 
 @Composable
+fun AccentBadge(
+    text: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
+    Surface(
+        color = tint.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 fun PriorityPill(priority: String, modifier: Modifier = Modifier) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val (bg, fg, label) = when (priority.uppercase()) {
-        "HIGH" -> Triple(DangerSoft, DangerRose, "High")
-        "LOW" -> Triple(SuccessSoft, SuccessEmerald, "Low")
-        else -> Triple(WarningSoft, WarningAmber, "Medium")
+        "HIGH" -> Triple(if (isDark) DangerDarkSoft else DangerSoft, if (isDark) Color(0xFFFCA5A5) else DangerRose, "High")
+        "LOW" -> Triple(if (isDark) SuccessDarkSoft else SuccessSoft, if (isDark) Color(0xFF6EE7B7) else SuccessEmerald, "Low")
+        else -> Triple(if (isDark) WarningDarkSoft else WarningSoft, if (isDark) Color(0xFFFCD34D) else WarningAmber, "Medium")
     }
     Surface(
         color = bg,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
     ) {
         Text(
@@ -354,7 +515,7 @@ fun PriorityPill(priority: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall,
             color = fg,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -372,27 +533,35 @@ fun EmptyStateCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
@@ -404,11 +573,15 @@ fun EmptyStateCard(
                 textAlign = TextAlign.Center
             )
             if (buttonLabel != null && onButtonClick != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(onClick = onButtonClick, shape = RoundedCornerShape(14.dp)) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = onButtonClick,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(buttonLabel)
+                    Text(buttonLabel, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

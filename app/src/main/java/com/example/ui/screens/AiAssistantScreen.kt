@@ -16,6 +16,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -46,11 +47,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,9 +67,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,24 +82,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.local.AiMessageEntity
 import com.example.ui.components.StyledCard
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.IndigoAccent
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
+import com.example.ui.theme.VioletAccent
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.PendingConfirmation
 import java.util.Locale
+
+private data class SuggestedCommand(
+    val label: String,
+    val prompt: String,
+    val icon: ImageVector,
+    val tint: Color
+)
 
 @Composable
 fun AiAssistantScreen(
@@ -116,9 +140,7 @@ fun AiAssistantScreen(
     val listState = rememberLazyListState()
 
     val speechLocaleTag = if (language.equals("Hindi", ignoreCase = true)) "hi-IN" else "en-IN"
-    val ttsLocale = remember(language) {
-        if (language.equals("Hindi", ignoreCase = true)) Locale("hi", "IN") else Locale("en", "IN")
-    }
+    val ttsLocale = remember(speechLocaleTag) { Locale.forLanguageTag(speechLocaleTag) }
 
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember(context) {
@@ -199,11 +221,11 @@ fun AiAssistantScreen(
                     SpeechRecognizer.ERROR_AUDIO -> "Audio recording error. Check your microphone."
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required for voice commands."
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "Network error during speech recognition. Please try again or type below."
+                        "Network error during speech recognition. Try again or type below."
                     SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that. Speak clearly or try typing below."
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Tap the mic to try again."
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy. Wait a moment and try again."
-                    else -> "Voice recognition unavailable right now. Please type your command below."
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy. Wait a moment."
+                    else -> "Voice recognition unavailable right now. Please type below."
                 }
             }
             override fun onResults(results: Bundle?) {
@@ -228,7 +250,7 @@ fun AiAssistantScreen(
     fun beginListening() {
         stopSpeaking()
         if (speechRecognizer == null) {
-            voiceStatus = "Speech recognition is not available on this device. Please type your command below."
+            voiceStatus = "Speech recognition is not available on this device. Please type below."
             return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -241,9 +263,9 @@ fun AiAssistantScreen(
         voiceStatus = "Starting microphone..."
         try {
             speechRecognizer.startListening(intent)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             isListening = false
-            voiceStatus = "Could not start microphone. Please type your command below."
+            voiceStatus = "Could not start microphone. Please type below."
         }
     }
 
@@ -259,12 +281,50 @@ fun AiAssistantScreen(
         }
     }
 
-    val pulse by rememberInfiniteTransition(label = "orb").animateFloat(
+    val active = isListening || uiState is AiUiState.Thinking || isSpeaking
+    val inf = rememberInfiniteTransition(label = "aiWave")
+    val ring1 by inf.animateFloat(
         initialValue = 1f,
-        targetValue = if (isListening || uiState is AiUiState.Thinking || isSpeaking) 1.14f else 1.03f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulse"
+        targetValue = if (active) 1.42f else 1.12f,
+        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
+        label = "r1"
     )
+    val ring1Alpha by inf.animateFloat(
+        initialValue = if (active) 0.45f else 0.22f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
+        label = "r1a"
+    )
+    val orbScale by inf.animateFloat(
+        initialValue = 1f,
+        targetValue = if (active) 1.09f else 1.02f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "orbS"
+    )
+
+    val quickCards = remember {
+        listOf(
+            SuggestedCommand("Set a Reminder", "Remind me to study tomorrow at 5 PM", Icons.Rounded.NotificationsActive, ElectricBlue),
+            SuggestedCommand("Create an Alarm", "Set an alarm for 6 AM", Icons.Rounded.Alarm, IndigoAccent),
+            SuggestedCommand("Start a Timer", "Start a 20-minute timer", Icons.Rounded.Timer, CyanAccent),
+            SuggestedCommand("Add a Task", "Create a shopping task", Icons.Rounded.TaskAlt, SuccessEmerald),
+            SuggestedCommand("Read Latest Note", "Read my latest note", Icons.Rounded.EditNote, VioletAccent),
+            SuggestedCommand("Today's Schedule", "What is on my schedule today?", Icons.Rounded.CalendarMonth, RoyalBlue)
+        )
+    }
+
+    fun triggerMic() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            if (isListening) {
+                speechRecognizer?.stopListening()
+                isListening = false
+                voiceStatus = null
+            } else beginListening()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -272,153 +332,230 @@ fun AiAssistantScreen(
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .imePadding()
-            .padding(bottom = 76.dp)
+            .padding(bottom = 80.dp)
     ) {
-        // Header with Language toggle, TTS Mute toggle, and Clear
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        // AI Studio Header
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 2.dp
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("AI Voice Assistant", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    text = if (isListening) "Listening..." else if (isSpeaking) "Speaking..." else "Voice & text • $language",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isListening || isSpeaking) ElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = {
-                        val next = if (language.equals("Hindi", true)) "English" else "Hindi"
-                        onLanguageChange(next)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.testTag("ai_language_toggle")
-                ) {
-                    Text(
-                        text = if (language.equals("Hindi", true)) "HI" else "EN",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.linearGradient(listOf(DeepNavy, RoyalBlue, SkyBlue))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("TaskFlow AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isListening) MaterialTheme.colorScheme.error else if (isSpeaking || uiState is AiUiState.Thinking) ElectricBlue else SuccessEmerald)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = when {
+                                    isListening -> "Listening..."
+                                    isSpeaking -> "Speaking reply..."
+                                    uiState is AiUiState.Thinking -> "Thinking..."
+                                    else -> "Ready • $language"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
-                IconButton(
-                    onClick = {
-                        if (isSpeaking) stopSpeaking()
-                        ttsEnabled = !ttsEnabled
-                    },
-                    modifier = Modifier.testTag("ai_tts_toggle")
-                ) {
-                    Icon(
-                        imageVector = if (ttsEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                        contentDescription = if (ttsEnabled) "Mute voice replies" else "Unmute voice replies",
-                        tint = if (ttsEnabled) ElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (messages.isNotEmpty()) {
-                    IconButton(onClick = { stopSpeaking(); onClearHistory() }) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear conversation")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = {
+                            val next = if (language.equals("Hindi", true)) "English" else "Hindi"
+                            onLanguageChange(next)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_language_toggle")
+                    ) {
+                        Text(
+                            text = if (language.equals("Hindi", true)) "HI" else "EN",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (isSpeaking) stopSpeaking()
+                            ttsEnabled = !ttsEnabled
+                        },
+                        modifier = Modifier.testTag("ai_tts_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (ttsEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = if (ttsEnabled) "Mute voice replies" else "Unmute voice replies",
+                            tint = if (ttsEnabled) ElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (messages.isNotEmpty()) {
+                        IconButton(onClick = { stopSpeaking(); onClearHistory() }) {
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear conversation")
+                        }
                     }
                 }
             }
         }
 
-        // Suggestions covering all assistant domains
-        val suggestions = listOf(
-            "Remind me to study tomorrow at 5 PM",
-            "Set an alarm for 6 AM",
-            "Create a shopping task",
-            "Start a 20-minute timer",
-            "Show pending tasks",
-            "Read my latest note",
-            "What is on my schedule today?"
-        )
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            suggestions.forEach { prompt ->
-                SuggestionChip(
-                    onClick = { onSendCommand(prompt) },
-                    label = { Text(prompt, style = MaterialTheme.typography.labelMedium) }
-                )
-            }
-        }
-
-        // Chat log or glowing idle orb
         if (messages.isEmpty()) {
-            Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(124.dp)
-                        .scale(pulse)
-                        .clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(SkyBlue, ElectricBlue, RoyalBlue)))
-                        .clickable {
-                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                if (isListening) { speechRecognizer?.stopListening(); isListening = false; voiceStatus = null }
-                                else beginListening()
-                            } else {
-                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
+                item {
+                    Spacer(Modifier.height(10.dp))
+                    // Animated Multi-Ring Voice Orb
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(164.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(134.dp)
+                                .scale(ring1)
+                                .alpha(ring1Alpha)
+                                .clip(CircleShape)
+                                .background(if (isListening) MaterialTheme.colorScheme.error else ElectricBlue)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .scale(orbScale)
+                                .shadow(14.dp, CircleShape, ambientColor = ElectricBlue.copy(alpha = 0.45f), spotColor = ElectricBlue.copy(alpha = 0.45f))
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        if (isListening) listOf(Color(0xFFF87171), Color(0xFFDC2626))
+                                        else listOf(SkyBlue, ElectricBlue, DeepNavy)
+                                    )
+                                )
+                                .clickable { triggerMic() }
+                                .testTag("ai_voice_orb_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = if (isListening) "Stop listening" else "Speak command",
+                                tint = Color.White,
+                                modifier = Modifier.size(44.dp)
+                            )
                         }
-                        .testTag("ai_voice_orb_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        contentDescription = if (isListening) "Stop listening" else "Speak command",
-                        tint = Color.White,
-                        modifier = Modifier.size(44.dp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = voiceStatus ?: "How can I help today?",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Speak in English or Hindi to create reminders, alarms, tasks, notes, timers, or check your day.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    text = voiceStatus ?: "Tap the orb to speak",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Create reminders, set or cancel alarms, control timers, manage tasks, search or read notes aloud, and check your schedule.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+
+                // Categorized Suggestion Cards (2-column)
+                items(quickCards.chunked(2)) { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { cmd ->
+                            StyledCard(
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSendCommand(cmd.prompt) }
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(cmd.tint.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(cmd.icon, contentDescription = null, tint = cmd.tint, modifier = Modifier.size(19.dp))
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(cmd.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(cmd.prompt, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         } else {
+            // Compact horizontal suggestions while chatting
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickCards.forEach { cmd ->
+                    SuggestionChip(
+                        onClick = { onSendCommand(cmd.prompt) },
+                        label = { Text(cmd.label, style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(messages, key = { it.id }) { msg ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
+                        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Bottom
                     ) {
+                        if (!msg.isUser) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 8.dp, bottom = 2.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(RoyalBlue, SkyBlue))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            }
+                        }
                         Surface(
                             color = if (msg.isUser) ElectricBlue else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(
-                                topStart = 18.dp,
-                                topEnd = 18.dp,
-                                bottomStart = if (msg.isUser) 18.dp else 4.dp,
-                                bottomEnd = if (msg.isUser) 4.dp else 18.dp
+                                topStart = 20.dp,
+                                topEnd = 20.dp,
+                                bottomStart = if (msg.isUser) 20.dp else 5.dp,
+                                bottomEnd = if (msg.isUser) 5.dp else 20.dp
                             ),
-                            tonalElevation = 1.dp,
+                            border = if (msg.isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shadowElevation = 2.dp,
-                            modifier = Modifier.widthIn(max = 296.dp)
+                            modifier = Modifier.widthIn(max = 286.dp)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 if (!msg.isUser) {
@@ -427,17 +564,14 @@ fun AiAssistantScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("TaskFlow AI", style = MaterialTheme.typography.labelSmall, color = ElectricBlue, fontWeight = FontWeight.SemiBold)
-                                        }
+                                        Text("TaskFlow AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                         if (ttsReady) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                                                 contentDescription = "Read message aloud",
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
                                                     .size(18.dp)
                                                     .clickable { speakText(msg.text) }
                                             )
@@ -452,10 +586,18 @@ fun AiAssistantScreen(
                                 )
                                 if (msg.actionSummary.isNotBlank()) {
                                     Spacer(Modifier.height(8.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessEmerald, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(msg.actionSummary, style = MaterialTheme.typography.labelSmall, color = SuccessEmerald, fontWeight = FontWeight.SemiBold)
+                                    Surface(
+                                        color = SuccessEmerald.copy(alpha = if (msg.isUser) 0.22f else 0.14f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = if (msg.isUser) Color.White else SuccessEmerald, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(msg.actionSummary, style = MaterialTheme.typography.labelSmall, color = if (msg.isUser) Color.White else SuccessEmerald, fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }
@@ -469,13 +611,14 @@ fun AiAssistantScreen(
         if (pendingConfirmation != null) {
             StyledCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                containerColor = MaterialTheme.colorScheme.errorContainer
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(8.dp))
-                        Text("Confirm Action", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text("Confirm Action", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(pendingConfirmation.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
@@ -494,17 +637,15 @@ fun AiAssistantScreen(
         if (isSpeaking) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Speaking reply...", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Speaking reply aloud...", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     OutlinedButton(onClick = { stopSpeaking() }) {
                         Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -515,13 +656,10 @@ fun AiAssistantScreen(
         }
 
         if (uiState is AiUiState.Thinking) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Thinking...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Assistant is thinking...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -547,63 +685,83 @@ fun AiAssistantScreen(
             Text(
                 text = voiceStatus!!,
                 style = MaterialTheme.typography.labelMedium,
-                color = ElectricBlue,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
         }
 
-        // Text + Mic composer bar
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // Floating Voice & Text Composer
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            IconButton(
-                onClick = {
-                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                    if (granted) {
-                        if (isListening) { speechRecognizer?.stopListening(); isListening = false; voiceStatus = null }
-                        else beginListening()
-                    } else {
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
-                modifier = Modifier.testTag("ai_mic_button")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
+                IconButton(
+                    onClick = ::triggerMic,
+                    modifier = Modifier.testTag("ai_mic_button")
                 ) {
-                    Icon(
-                        imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        contentDescription = if (isListening) "Stop listening" else "Voice command",
-                        tint = if (isListening) Color.White else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text("Type or speak a command...") },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.weight(1f).testTag("ai_text_input")
-            )
-            IconButton(
-                onClick = {
-                    if (inputText.isNotBlank()) {
-                        onSendCommand(inputText)
-                        inputText = ""
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = if (isListening) "Stop listening" else "Voice command",
+                            tint = if (isListening) Color.White else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                },
-                enabled = inputText.isNotBlank() && uiState !is AiUiState.Thinking,
-                modifier = Modifier.testTag("ai_send_button")
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send command", tint = MaterialTheme.colorScheme.primary)
+                }
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { inputText = it },
+                    placeholder = { Text("Ask or speak a command...") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent
+                    ),
+                    modifier = Modifier.weight(1f).testTag("ai_text_input")
+                )
+                IconButton(
+                    onClick = {
+                        if (inputText.isNotBlank()) {
+                            onSendCommand(inputText)
+                            inputText = ""
+                        }
+                    },
+                    enabled = inputText.isNotBlank() && uiState !is AiUiState.Thinking,
+                    modifier = Modifier.testTag("ai_send_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (inputText.isNotBlank()) ElectricBlue else MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Send command",
+                            tint = if (inputText.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
             }
         }
     }
