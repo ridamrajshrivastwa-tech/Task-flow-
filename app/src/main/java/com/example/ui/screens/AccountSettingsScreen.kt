@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,14 +29,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -45,15 +48,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,11 +70,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
-import com.example.auth.performSignOut
-import com.example.auth.safeCurrentUser
-import com.example.data.cloud.SyncBannerState
+import coil.request.ImageRequest
 import com.example.data.local.UserPreferences
 import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
@@ -84,51 +83,56 @@ import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.TealAccent
-import com.example.util.TimeUtils
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AccountSettingsScreen(
     prefs: UserPreferences,
-    syncState: SyncBannerState,
     onSetUserName: (String) -> Unit,
-    onSetAutoBackup: (Boolean) -> Unit,
     onOpenRecoveryCentre: () -> Unit,
     onExportPersonalData: suspend () -> String,
-    onClearLocalBeforeSignOut: suspend () -> Unit,
-    onDeleteCloudData: suspend () -> Result<Unit>,
-    onBack: () -> Unit,
-    onLocalSignOut: () -> Unit = {}
+    onRestorePersonalData: suspend (String) -> Int,
+    onClearLocalData: suspend () -> Unit,
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
-    val currentUser = remember(context) { safeCurrentUser(context) }
 
-    var showEditName by remember { mutableStateOf(false) }
-    var showDeleteAccountDialog by remember { mutableStateOf(false) }
-    var showSignOutDialog by remember { mutableStateOf(false) }
-    var isBusy by remember { mutableStateOf(false) }
-
-    val displayName = prefs.userName.ifBlank { currentUser?.displayName.orEmpty() }.ifBlank { "TaskFlow User" }
-    val email = currentUser?.email.orEmpty().ifBlank { "Not available" }
-    val phone = currentUser?.phoneNumber.orEmpty().ifBlank { "Not linked" }
-    val localAvatar = remember(context) {
+    var avatarVersion by remember { mutableIntStateOf(0) }
+    val localAvatar = remember(context, avatarVersion) {
         localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
     }
-    val photoUrl = currentUser?.photoUrl?.toString()
-    val providerLabel = currentUser?.providerData
-        ?.mapNotNull { it.providerId }
-        ?.firstOrNull { it != "firebase" }
-        ?.let {
-            when (it) {
-                "google.com" -> "Google Sign-In"
-                "phone" -> "Phone Number (OTP)"
-                else -> it
+    val displayName = prefs.userName.ifBlank { "TaskFlow User" }
+
+    var showEditName by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dest = localAvatarFile(context)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        dest.exists() && dest.length() > 0L
+                    }.getOrDefault(false)
+                }
+                if (saved) {
+                    avatarVersion++
+                    Toast.makeText(context, "Profile picture updated!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not save profile picture.", Toast.LENGTH_SHORT).show()
+                }
             }
-        } ?: if (currentUser == null) "Offline Mode (Local Device)" else "Google Sign-In"
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -138,9 +142,25 @@ fun AccountSettingsScreen(
                 try {
                     val json = onExportPersonalData()
                     context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                    Toast.makeText(context, "Personal data exported!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "TaskFlow backup exported!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                    val count = onRestorePersonalData(text)
+                    Toast.makeText(context, "Restored $count items!", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Restore failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -154,7 +174,6 @@ fun AccountSettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Elevated Circular Back Header
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -176,9 +195,9 @@ fun AccountSettingsScreen(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Account Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Profile & Data", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "Identity, cloud backup & security",
+                        "Personal info, backups & workspace reset",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -186,40 +205,62 @@ fun AccountSettingsScreen(
             }
         }
 
-        // Identity Hero Card
+        // Identity Hero Card with tappable avatar upload
         item {
-            GradientHeroCard(
-                colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
-            ) {
+            GradientHeroCard(colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(20.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.24f),
-                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.65f)),
-                        modifier = Modifier.size(68.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clickable {
+                                avatarPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                     ) {
-                        when {
-                            localAvatar != null -> AsyncImage(
-                                model = localAvatar,
-                                contentDescription = "Profile picture",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            !photoUrl.isNullOrBlank() -> AsyncImage(
-                                model = photoUrl,
-                                contentDescription = "Profile picture",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            else -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Text(
-                                    text = displayName.first().uppercase(),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.24f),
+                            border = BorderStroke(2.dp, Color.White.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (localAvatar != null) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(localAvatar)
+                                        .setParameter("v", avatarVersion)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "Profile picture",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Text(
+                                        text = displayName.first().uppercase(),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.size(24.dp).align(Alignment.BottomEnd)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.CameraAlt,
+                                    contentDescription = "Upload profile photo",
+                                    tint = RoyalBlue,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
@@ -227,7 +268,11 @@ fun AccountSettingsScreen(
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text(email, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
+                        Text(
+                            "Stored privately on this device",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.9f)
+                        )
                         Spacer(Modifier.height(6.dp))
                         Surface(
                             color = Color.White.copy(alpha = 0.2f),
@@ -235,7 +280,7 @@ fun AccountSettingsScreen(
                             shape = CircleShape
                         ) {
                             Text(
-                                text = providerLabel,
+                                text = "Private • No Login Required",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
@@ -256,10 +301,10 @@ fun AccountSettingsScreen(
             }
         }
 
-        // Account Details
+        // Personal Details
         item {
             Text(
-                "Account Details",
+                "Personal Details",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -268,24 +313,31 @@ fun AccountSettingsScreen(
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    AccountDetailRow(Icons.Rounded.Email, ElectricBlue, "Email Address", email)
+                    AccountDetailRow(Icons.Rounded.Person, ElectricBlue, "Display Name", displayName)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AccountDetailRow(Icons.Rounded.PhoneAndroid, CyanAccent, "Registered Phone Number", phone)
+                    AccountDetailRow(Icons.Rounded.Language, CyanAccent, "Preferred Language", prefs.language)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AccountDetailRow(
+                        Icons.Rounded.Storage,
+                        SuccessEmerald,
+                        "Storage Mode",
+                        "Local on-device database • Zero sign-in required"
+                    )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     AccountDetailRow(
                         Icons.Rounded.VerifiedUser,
-                        SuccessEmerald,
-                        "Login Method",
-                        "$providerLabel • Phone OTP requires enabling Phone Auth in Firebase Console"
+                        TealAccent,
+                        "Privacy",
+                        "Your notes, tasks, alarms, reminders, and habits stay privately on your phone."
                     )
                 }
             }
         }
 
-        // Cloud Backup & Recovery Management
+        // Backup & Recovery
         item {
             Text(
-                "Cloud Backup & Privacy",
+                "Backup & Recovery",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -294,37 +346,11 @@ fun AccountSettingsScreen(
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(ElectricBlue.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Backup, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Automatic Cloud Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            val lastBk = if (syncState.lastBackupAtMs > 0L) {
-                                "Latest: ${TimeUtils.formatShortDateTime(syncState.lastBackupAtMs)}"
-                            } else "Saves snapshots automatically after changes"
-                            Text(lastBk, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = prefs.autoBackupEnabled, onCheckedChange = onSetAutoBackup)
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     AccountActionRow(
                         icon = Icons.Rounded.RestoreFromTrash,
                         tint = TealAccent,
                         title = "Open TaskFlow Recovery Centre",
-                        subtitle = "Restore deleted items & cloud snapshots",
+                        subtitle = "Restore recently deleted items & backups",
                         tag = "account_open_recovery_button",
                         onClick = onOpenRecoveryCentre
                     )
@@ -332,19 +358,28 @@ fun AccountSettingsScreen(
                     AccountActionRow(
                         icon = Icons.Rounded.Download,
                         tint = RoyalBlue,
-                        title = "Download Personal Data (JSON)",
-                        subtitle = "Save a private copy on your device",
+                        title = "Export Personal Data (JSON)",
+                        subtitle = "Save a complete backup file on your phone",
                         tag = "download_personal_data_button",
-                        onClick = { exportLauncher.launch("taskflow_personal_data.json") }
+                        onClick = { exportLauncher.launch("taskflow_backup.json") }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    AccountActionRow(
+                        icon = Icons.Rounded.CloudDownload,
+                        tint = ElectricBlue,
+                        title = "Restore Backup File (JSON)",
+                        subtitle = "Import items from a previously saved backup",
+                        tag = "restore_personal_data_button",
+                        onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
                     )
                 }
             }
         }
 
-        // Danger Zone
+        // Danger Zone: Local Reset
         item {
             Text(
-                "Session & Danger Zone",
+                "Reset Workspace",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = DangerRose,
@@ -355,47 +390,34 @@ fun AccountSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = DangerRose.copy(alpha = 0.35f)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = DangerRose, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Signing out clears local cache on this device. Deleting your account permanently removes cloud records.",
+                            "Export a JSON backup first if you want to keep a copy before clearing all local data.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
-                        onClick = { showSignOutDialog = true },
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("sign_out_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sign Out", fontWeight = FontWeight.SemiBold)
-                    }
                     Button(
-                        onClick = { showDeleteAccountDialog = true },
+                        onClick = { showResetDialog = true },
                         enabled = !isBusy,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
-                            .testTag("delete_account_button")
+                            .testTag("reset_workspace_button")
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Processing...")
+                            Text("Clearing...")
                         } else {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Delete Account & Cloud Data", fontWeight = FontWeight.SemiBold)
+                            Text("Clear All Local Data", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -428,49 +450,14 @@ fun AccountSettingsScreen(
         )
     }
 
-    if (showSignOutDialog) {
+    if (showResetDialog) {
         AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
-            title = { Text("Sign Out of TaskFlow?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Your data remains safely backed up in your private cloud account. Local data on this device will be cleared so the next user starts with a clean workspace.")
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showSignOutDialog = false
-                    isBusy = true
-                    val cm = credentialManager
-                    if (cm == null || currentUser == null) {
-                        scope.launch {
-                            onClearLocalBeforeSignOut()
-                            isBusy = false
-                            onLocalSignOut()
-                        }
-                    } else {
-                        performSignOut(
-                            credentialManager = cm,
-                            scope = scope,
-                            beforeAuthSignOut = { onClearLocalBeforeSignOut() },
-                            onSignOutComplete = {
-                                isBusy = false
-                                onLocalSignOut()
-                            }
-                        )
-                    }
-                }) { Text("Sign Out") }
-            },
-            dismissButton = { TextButton(onClick = { showSignOutDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showDeleteAccountDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteAccountDialog = false },
+            onDismissRequest = { showResetDialog = false },
             icon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Permanently Delete Account?", fontWeight = FontWeight.Bold) },
+            title = { Text("Clear All Local Data?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Warning: Deleting your TaskFlow account will permanently delete your profile and associated cloud information, including notes, reminders, tasks, calendar events, habits, and backup history. This action cannot be undone.",
+                    "This permanently deletes your tasks, reminders, notes, calendar events, alarms, habits, and focus history stored on this device. This cannot be undone unless you have a JSON backup.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -478,43 +465,17 @@ fun AccountSettingsScreen(
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
-                        showDeleteAccountDialog = false
+                        showResetDialog = false
                         isBusy = true
                         scope.launch {
-                            try {
-                                onDeleteCloudData()
-                                onClearLocalBeforeSignOut()
-                                val user = safeCurrentUser(context)
-                                if (user != null) {
-                                    user.delete().await()
-                                }
-                                val cm = credentialManager
-                                if (cm != null && user != null) {
-                                    performSignOut(credentialManager = cm, scope = scope)
-                                } else {
-                                    onLocalSignOut()
-                                }
-                                Toast.makeText(context, "Account deleted.", Toast.LENGTH_SHORT).show()
-                            } catch (e: FirebaseAuthRecentLoginRequiredException) {
-                                Toast.makeText(
-                                    context,
-                                    "Please sign out and sign back in with Google before permanently deleting your account.",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } catch (e: Exception) {
-                                Toast.makeText(
-                                    context,
-                                    "Could not delete account: ${e.localizedMessage}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } finally {
-                                isBusy = false
-                            }
+                            onClearLocalData()
+                            isBusy = false
+                            Toast.makeText(context, "Workspace cleared.", Toast.LENGTH_SHORT).show()
                         }
                     }
-                ) { Text("Delete Permanently") }
+                ) { Text("Clear Everything") }
             },
-            dismissButton = { TextButton(onClick = { showDeleteAccountDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showResetDialog = false }) { Text("Cancel") } }
         )
     }
 }

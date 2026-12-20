@@ -60,6 +60,12 @@ jobs:
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
             fi
           fi
+          if [ -s app/google-services.json ]; then
+            python3 -c "import json; d=json.load(open('app/google-services.json')); pkgs=[c.get('client_info',{}).get('android_client_info',{}).get('package_name') for c in d.get('client',[])]; ok='com.aistudio.taskflow.kxmpzq' in pkgs; print('google-services.json valid JSON, has TaskFlow package:', ok); print('::warning title=google-services.json package mismatch::com.aistudio.taskflow.kxmpzq not found') if not ok else None" || {
+              echo "::warning title=Invalid google-services.json::Failed to parse app/google-services.json; removing invalid file so build does not crash."
+              rm -f app/google-services.json
+            }
+          fi
 
       - name: Check project files and Gradle wrapper
         id: check_wrapper
@@ -100,6 +106,14 @@ jobs:
             else
               echo "- Required binary assets & config: all present"
             fi
+            if [ ! -s app/google-services.json ]; then
+              echo ""
+              echo "#### How to enable Gmail & Phone OTP login in this APK"
+              echo "1. In GitHub repo: **Settings → Secrets and variables → Actions → New repository secret**"
+              echo "2. Name: \`GOOGLE_SERVICES_JSON\` (paste raw contents of \`app/google-services.json\`) OR \`GOOGLE_SERVICES_JSON_BASE64\`"
+              echo "3. In Firebase Console → **Authentication → Sign-in method**, enable **Google** and **Phone**"
+              echo "4. Re-run this workflow to download an APK with live Gmail & Phone OTP login."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ -n "$MISSING" ]; then
@@ -126,6 +140,8 @@ jobs:
           if [ ! -s debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+          SHA1="$(keytool -list -v -keystore debug.keystore -storepass android 2>/dev/null | grep -m1 'SHA1:' | sed 's/.*SHA1: //')"
+          echo "- Signing keystore SHA-1: \`${SHA1:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Debug APK
         shell: bash

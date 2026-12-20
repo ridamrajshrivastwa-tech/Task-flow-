@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,6 +103,8 @@ fun RecoveryCentreScreen(
     onRestoreDeletedItem: suspend (String) -> Boolean,
     onRestoreAllDeleted: suspend () -> Int,
     onPermanentDeleteItem: suspend (String) -> Unit,
+    onExportJson: (suspend () -> String)? = null,
+    onRestoreJson: (suspend (String) -> Int)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -109,6 +113,46 @@ fun RecoveryCentreScreen(
     var isWorking by remember { mutableStateOf(false) }
     var pendingDeleteItem by remember { mutableStateOf<RecentlyDeletedEntity?>(null) }
     var pendingRestoreBackup by remember { mutableStateOf<BackupSnapshot?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val exporter = onExportJson ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            scope.launch {
+                try {
+                    isWorking = true
+                    val json = exporter()
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                    Toast.makeText(context, "TaskFlow backup exported!", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                } finally {
+                    isWorking = false
+                }
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val restorer = onRestoreJson ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            scope.launch {
+                try {
+                    isWorking = true
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                    val count = restorer(text)
+                    Toast.makeText(context, "Restored $count item(s) from backup!", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Restore failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                } finally {
+                    isWorking = false
+                }
+            }
+        }
+    }
 
     val nowMs = System.currentTimeMillis()
     val validDeleted = remember(recentlyDeleted) {
@@ -122,14 +166,14 @@ fun RecoveryCentreScreen(
     ) {
         SubScreenTopBar(
             title = "Recovery Centre",
-            subtitle = "30-day trash retention & cloud backups",
+            subtitle = "30-day trash retention & JSON backups",
             onBack = onBack
         )
 
-        // Hero Sync Summary Card
+        // Hero Workspace Protection Summary Card
         SyncStatusSummaryCard(
-            syncState = syncState,
-            autoBackupEnabled = autoBackupEnabled,
+            deletedCount = validDeleted.size,
+            backupCount = backups.size,
             isWorking = isWorking,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
@@ -146,7 +190,7 @@ fun RecoveryCentreScreen(
         ) {
             Row(modifier = Modifier.padding(4.dp)) {
                 RecoveryTabPill("Deleted (${validDeleted.size})", selectedTab == 0, "recovery_tab_deleted", Modifier.weight(1f)) { selectedTab = 0 }
-                RecoveryTabPill("Cloud", selectedTab == 1, "recovery_tab_cloud", Modifier.weight(1f)) { selectedTab = 1 }
+                RecoveryTabPill("Workspace", selectedTab == 1, "recovery_tab_cloud", Modifier.weight(1f)) { selectedTab = 1 }
                 RecoveryTabPill("Backups (${backups.size})", selectedTab == 2, "recovery_tab_backups", Modifier.weight(1f)) { selectedTab = 2 }
             }
         }
@@ -175,39 +219,16 @@ fun RecoveryCentreScreen(
                 onRequestPermanentDelete = { pendingDeleteItem = it }
             )
             1 -> CloudRecoveryTab(
-                syncState = syncState,
                 activeCountsLabel = activeCountsLabel,
                 isWorking = isWorking,
-                onPullNow = {
-                    scope.launch {
-                        isWorking = true
-                        val res = onPullCloudNow()
-                        isWorking = false
-                        res.onSuccess { count ->
-                            Toast.makeText(context, "Synced $count record(s) from cloud", Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            Toast.makeText(context, err.localizedMessage ?: "Cloud sync failed", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
+                onExportJson = { exportLauncher.launch("taskflow_backup.json") },
+                onRestoreJson = { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
             )
             2 -> BackupHistoryTab(
                 backups = backups,
-                lastBackupAtMs = syncState.lastBackupAtMs,
-                autoBackupEnabled = autoBackupEnabled,
                 isWorking = isWorking,
-                onCreateBackup = {
-                    scope.launch {
-                        isWorking = true
-                        val res = onCreateBackup()
-                        isWorking = false
-                        res.onSuccess { snap ->
-                            Toast.makeText(context, "Backup saved (${snap.itemCount} items)", Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            Toast.makeText(context, err.localizedMessage ?: "Backup failed", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
+                onExportJson = { exportLauncher.launch("taskflow_backup.json") },
+                onRestoreJson = { restoreLauncher.launch(arrayOf("application/json", "*/*")) },
                 onRequestRestore = { pendingRestoreBackup = it }
             )
         }
@@ -289,18 +310,16 @@ private fun RecoveryTabPill(label: String, selected: Boolean, testTag: String, m
 
 @Composable
 private fun SyncStatusSummaryCard(
-    syncState: SyncBannerState,
-    autoBackupEnabled: Boolean,
+    deletedCount: Int,
+    backupCount: Int,
     isWorking: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (colors, icon) = when (syncState.status) {
-        SyncStatus.SYNCED -> listOf(Color(0xFF065F46), SuccessEmerald) to Icons.Rounded.CloudDone
-        SyncStatus.SYNCING -> listOf(DeepNavy, RoyalBlue, ElectricBlue) to Icons.Rounded.CloudSync
-        SyncStatus.OFFLINE_PENDING -> listOf(Color(0xFF92400E), WarningAmber) to Icons.Rounded.CloudOff
-        SyncStatus.ERROR -> listOf(Color(0xFF7F1D1D), DangerRose) to Icons.Rounded.CloudOff
-    }
-    GradientHeroCard(colors = colors, cornerRadius = 24.dp, modifier = modifier) {
+    GradientHeroCard(
+        colors = listOf(Color(0xFF065F46), SuccessEmerald),
+        cornerRadius = 24.dp,
+        modifier = modifier
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -315,19 +334,21 @@ private fun SyncStatusSummaryCard(
                 if (isWorking) {
                     CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp), color = Color.White)
                 } else {
-                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
                 }
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(syncState.message, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                val lastSyncStr = if (syncState.lastSyncAtMs > 0L) {
-                    "Last sync: ${TimeUtils.formatShortDateTime(syncState.lastSyncAtMs)}"
-                } else "Waiting for first sync"
                 Text(
-                    text = "$lastSyncStr • Auto-backup ${if (autoBackupEnabled) "On" else "Off"}",
+                    "Protected on This Device",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "$deletedCount in 30-day trash • $backupCount snapshot(s) • JSON backup ready",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = Color.White.copy(alpha = 0.88f)
                 )
             }
         }
@@ -438,10 +459,10 @@ private fun RecentlyDeletedTab(
 
 @Composable
 private fun CloudRecoveryTab(
-    syncState: SyncBannerState,
     activeCountsLabel: String,
     isWorking: Boolean,
-    onPullNow: () -> Unit
+    onExportJson: () -> Unit,
+    onRestoreJson: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -451,10 +472,10 @@ private fun CloudRecoveryTab(
         item {
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text("Cross-Device Cloud Recovery", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Private Local Storage", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Your notes, reminders, tasks, calendar events, habits, alarms, focus sessions, and preferences are automatically stored privately under your signed-in Google account.",
+                        "TaskFlow runs directly on your device with no login required. Export a JSON backup file anytime to keep a safe copy or move your data to a new phone.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -470,15 +491,9 @@ private fun CloudRecoveryTab(
                             Text(activeCountsLabel, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        "After reinstalling TaskFlow or switching to a new phone, sign into the same Google account and tap below to pull the latest cloud state immediately.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Spacer(Modifier.height(16.dp))
                     Button(
-                        onClick = onPullNow,
+                        onClick = onExportJson,
                         enabled = !isWorking,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -486,9 +501,23 @@ private fun CloudRecoveryTab(
                             .height(50.dp)
                             .testTag("cloud_recover_now_button")
                     ) {
-                        Icon(Icons.Rounded.CloudSync, contentDescription = null)
+                        Icon(Icons.Rounded.Backup, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Sync & Recover from Cloud Now", fontWeight = FontWeight.SemiBold)
+                        Text("Export JSON Backup Now", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onRestoreJson,
+                        enabled = !isWorking,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("workspace_restore_json_button")
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Restore from JSON File", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -496,14 +525,10 @@ private fun CloudRecoveryTab(
         item {
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Offline Protection", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("30-Day Safety Net", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (syncState.pendingCount > 0) {
-                            "${syncState.pendingCount} local change(s) are safely queued on this device and will upload automatically when internet returns."
-                        } else {
-                            "Changes made offline are queued in local storage and automatically retried when your device reconnects to the internet."
-                        },
+                        "Anything you delete is moved to the Deleted tab for 30 days so you can restore mistakes with one tap.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -516,10 +541,9 @@ private fun CloudRecoveryTab(
 @Composable
 private fun BackupHistoryTab(
     backups: List<BackupSnapshot>,
-    lastBackupAtMs: Long,
-    autoBackupEnabled: Boolean,
     isWorking: Boolean,
-    onCreateBackup: () -> Unit,
+    onExportJson: () -> Unit,
+    onRestoreJson: () -> Unit,
     onRequestRestore: (BackupSnapshot) -> Unit
 ) {
     LazyColumn(
@@ -536,21 +560,21 @@ private fun BackupHistoryTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Latest Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Portable JSON Backups", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                if (lastBackupAtMs > 0L) TimeUtils.formatShortDateTime(lastBackupAtMs) else "No cloud backups yet",
+                                "Save or restore all TaskFlow items as a file",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         AccentBadge(
-                            text = if (autoBackupEnabled) "Auto On" else "Manual Only",
-                            tint = if (autoBackupEnabled) SuccessEmerald else WarningAmber
+                            text = "Offline Safe",
+                            tint = SuccessEmerald
                         )
                     }
                     Spacer(Modifier.height(14.dp))
                     Button(
-                        onClick = onCreateBackup,
+                        onClick = onExportJson,
                         enabled = !isWorking,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -560,7 +584,20 @@ private fun BackupHistoryTab(
                     ) {
                         Icon(Icons.Rounded.Backup, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Create Manual Backup Now", fontWeight = FontWeight.SemiBold)
+                        Text("Save Backup File (JSON)", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onRestoreJson,
+                        enabled = !isWorking,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Import Backup File (JSON)", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -569,8 +606,8 @@ private fun BackupHistoryTab(
             item {
                 EmptyStateCard(
                     icon = Icons.Rounded.History,
-                    title = "No backup snapshots yet",
-                    subtitle = "Create a manual backup above or keep Auto-Backup enabled in Account Settings to save versioned cloud snapshots.",
+                    title = "No saved snapshots listed",
+                    subtitle = "Use Save Backup File above to store a complete JSON backup anywhere on your device or Google Drive.",
                     buttonLabel = null,
                     onButtonClick = null
                 )

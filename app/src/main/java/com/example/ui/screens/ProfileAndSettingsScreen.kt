@@ -81,7 +81,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.example.auth.safeCurrentUser
 import com.example.data.local.UserPreferences
 import com.example.notifications.CustomRingtoneHelper
 import com.example.ui.components.GradientHeroCard
@@ -126,13 +125,11 @@ fun ProfileAndSettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val currentUser = remember(context) { safeCurrentUser(context) }
-    val remotePhotoUrl = currentUser?.photoUrl?.toString()
     var avatarVersion by remember { mutableIntStateOf(0) }
     val localAvatar = remember(context, avatarVersion) {
         localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
     }
-    val effectiveName = prefs.userName.ifBlank { currentUser?.displayName.orEmpty() }.ifBlank { "TaskFlow User" }
+    val effectiveName = prefs.userName.ifBlank { "TaskFlow User" }
     val totalItems = (totalCompleted + totalPending).coerceAtLeast(0)
     val completionPct = if (totalItems > 0) (totalCompleted * 100) / totalItems else 0
 
@@ -266,12 +263,6 @@ fun ProfileAndSettingsScreen(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    !remotePhotoUrl.isNullOrBlank() -> AsyncImage(
-                                        model = remotePhotoUrl,
-                                        contentDescription = "Profile picture",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
                                     else -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                         Text(
                                             text = effectiveName.first().uppercase(),
@@ -312,9 +303,7 @@ fun ProfileAndSettingsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = currentUser?.email?.takeIf { it.isNotBlank() }
-                                    ?: currentUser?.phoneNumber?.takeIf { it.isNotBlank() }
-                                    ?: "Local Offline Workspace",
+                                text = "Private On-Device Workspace",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.86f),
                                 maxLines = 1,
@@ -327,7 +316,7 @@ fun ProfileAndSettingsScreen(
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
                             ) {
                                 Text(
-                                    text = if (currentUser != null) "Cloud Synced" else "Offline Mode",
+                                    text = "No Login Needed",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold,
@@ -406,22 +395,22 @@ fun ProfileAndSettingsScreen(
             }
         }
 
-        // Account & Cloud
+        // Profile & Recovery
         item {
-            SettingsCategoryLabel("Account & Cloud")
+            SettingsCategoryLabel("Profile & Recovery")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
-                        title = "Account Settings",
-                        subtitle = currentUser?.email ?: "Profile, sign out & privacy",
+                        title = "Profile & Data Settings",
+                        subtitle = "Photo, display name, backups & reset",
                         icon = Icons.Rounded.ManageAccounts,
                         accent = ElectricBlue
                     ) { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) }
                     SettingsDivider()
                     SettingsNavRow(
                         title = "Recovery Centre",
-                        subtitle = "30-day trash, cloud recovery & backups",
+                        subtitle = "30-day trash retention & JSON backups",
                         icon = Icons.Rounded.RestoreFromTrash,
                         accent = TealAccent
                     ) { onNavigate(TaskFlowRoutes.RECOVERY_CENTRE) }

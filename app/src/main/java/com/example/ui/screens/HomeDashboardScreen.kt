@@ -234,26 +234,20 @@ fun HomeDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val (syncTint, syncText, syncIcon) = when (syncState.status) {
-                        SyncStatus.SYNCED -> Triple(SuccessEmerald, "Synced", Icons.Rounded.CloudDone)
-                        SyncStatus.SYNCING -> Triple(ElectricBlue, "Syncing", Icons.Rounded.CloudSync)
-                        SyncStatus.OFFLINE_PENDING -> Triple(WarningAmber, "${syncState.pendingCount} pending", Icons.Rounded.CloudOff)
-                        SyncStatus.ERROR -> Triple(MaterialTheme.colorScheme.error, "Sync issue", Icons.Rounded.CloudOff)
-                    }
                     Surface(
                         onClick = { onNavigate(TaskFlowRoutes.RECOVERY_CENTRE) },
                         shape = CircleShape,
-                        color = syncTint.copy(alpha = 0.13f),
-                        border = BorderStroke(1.dp, syncTint.copy(alpha = 0.25f)),
+                        color = SuccessEmerald.copy(alpha = 0.13f),
+                        border = BorderStroke(1.dp, SuccessEmerald.copy(alpha = 0.25f)),
                         modifier = Modifier.minimumInteractiveComponentSize().testTag("dashboard_sync_chip")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(syncIcon, contentDescription = "Sync status", tint = syncTint, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Rounded.CloudDone, contentDescription = "Workspace status", tint = SuccessEmerald, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(syncText, style = MaterialTheme.typography.labelSmall, color = syncTint, fontWeight = FontWeight.SemiBold)
+                            Text("Saved", style = MaterialTheme.typography.labelSmall, color = SuccessEmerald, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Surface(
