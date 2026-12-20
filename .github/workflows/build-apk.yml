@@ -45,16 +45,50 @@ jobs:
 
           ls -la "$SDK_ROOT/platforms" 2>/dev/null || true
 
-      - name: Check Gradle wrapper
+      - name: Check project files and Gradle wrapper
         id: check_wrapper
         shell: bash
         run: |
           if [ -s gradle/wrapper/gradle-wrapper.jar ]; then
             echo "has_wrapper=true" >> "$GITHUB_OUTPUT"
-            echo "Gradle wrapper JAR found."
+            WRAPPER_STATUS="present"
           else
             echo "has_wrapper=false" >> "$GITHUB_OUTPUT"
-            echo "Gradle wrapper JAR missing; will install Gradle 9.3.1."
+            WRAPPER_STATUS="missing (using Gradle 9.3.1 fallback)"
+          fi
+
+          MISSING=""
+          for f in \
+            app/google-services.json \
+            app/src/main/res/drawable/ic_taskflow_mark.jpg \
+            app/src/main/res/drawable/img_dashboard_hero.jpg \
+            app/src/main/res/font/inter.ttf \
+            app/src/main/res/font/jetbrains_mono.ttf \
+            app/src/main/res/font/plus_jakarta_sans.ttf \
+            app/src/main/res/mipmap-xxxhdpi/ic_launcher.png; do
+            if [ ! -s "$f" ]; then
+              MISSING="${MISSING}- \`$f\`\n"
+            fi
+          done
+
+          {
+            echo "### Build Diagnostics"
+            echo "- Gradle wrapper JAR: $WRAPPER_STATUS"
+            echo "- Memory:"
+            echo '```'
+            free -h || true
+            echo '```'
+            if [ -n "$MISSING" ]; then
+              echo "- **Missing files in GitHub repo:**"
+              printf "%b" "$MISSING"
+            else
+              echo "- Required binary assets & config: all present"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$MISSING" ]; then
+            FLAT_MISSING="$(printf "%b" "$MISSING" | tr '\n' ' ' | tr -d '`')"
+            echo "::warning title=Missing repository files::$FLAT_MISSING"
           fi
 
       - name: Set up Gradle 9.3.1 (fallback if wrapper JAR is absent)
@@ -80,12 +114,47 @@ jobs:
       - name: Build Debug APK
         shell: bash
         run: |
+          set -o pipefail
           if [ -s gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
           fi
+
+      - name: Report Gradle error summary on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f build.log ]; then
+            ERR_LINES="$(grep -nE 'FAILURE:|What went wrong:|Execution failed for task|^> |^e: |Caused by:|ERROR:|resource .* not found|Could not find|Unresolved reference|OutOfMemoryError' build.log | head -n 40 || true)"
+            {
+              echo "### Gradle Error Summary"
+              echo '```'
+              if [ -n "$ERR_LINES" ]; then
+                echo "$ERR_LINES"
+              else
+                tail -n 60 build.log
+              fi
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            SHORT_ERR="$(grep -m 3 -E 'What went wrong:|Execution failed for task|^> |^e: |ERROR:|resource .* not found|Could not find|OutOfMemoryError' build.log | tr '\n' ' ' | cut -c1-400 || true)"
+            if [ -z "$SHORT_ERR" ]; then
+              SHORT_ERR="$(tail -n 5 build.log | tr '\n' ' ' | cut -c1-400 || true)"
+            fi
+            echo "::error title=Gradle Build Error::$SHORT_ERR"
+          else
+            echo "::error title=Gradle Build Error::build.log was not created."
+          fi
+
+      - name: Upload build log (for debugging)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
 
       - name: Prepare TaskFlow.apk
         shell: bash
