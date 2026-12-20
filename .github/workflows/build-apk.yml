@@ -45,6 +45,22 @@ jobs:
 
           ls -la "$SDK_ROOT/platforms" 2>/dev/null || true
 
+      - name: Restore google-services.json from GitHub Secret (optional)
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -s app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            fi
+          fi
+
       - name: Check project files and Gradle wrapper
         id: check_wrapper
         shell: bash
@@ -127,7 +143,7 @@ jobs:
         shell: bash
         run: |
           if [ -f build.log ]; then
-            ERR_LINES="$(grep -nE 'FAILURE:|What went wrong:|Execution failed for task|^> |^e: |Caused by:|ERROR:|resource .* not found|Could not find|Unresolved reference|OutOfMemoryError' build.log | head -n 40 || true)"
+            ERR_LINES="$(grep -v '^> Task ' build.log | grep -nE 'FAILURE:|What went wrong:|Execution failed for task|^> |^e: |Caused by:|ERROR:|resource .* not found|Could not find|Unresolved reference|OutOfMemoryError' | head -n 40 || true)"
             {
               echo "### Gradle Error Summary"
               echo '```'
@@ -139,7 +155,7 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
 
-            SHORT_ERR="$(grep -m 3 -E 'What went wrong:|Execution failed for task|^> |^e: |ERROR:|resource .* not found|Could not find|OutOfMemoryError' build.log | tr '\n' ' ' | cut -c1-400 || true)"
+            SHORT_ERR="$(grep -v '^> Task ' build.log | grep -m 3 -E 'What went wrong:|Execution failed for task|^> |^e: |ERROR:|resource .* not found|Could not find|Unresolved reference|OutOfMemoryError' | tr '\n' ' ' | cut -c1-400 || true)"
             if [ -z "$SHORT_ERR" ]; then
               SHORT_ERR="$(tail -n 5 build.log | tr '\n' ' ' | cut -c1-400 || true)"
             fi
