@@ -1,0 +1,6 @@
+{
+  "name": "TaskFlow",
+  "description": "All-in-one productivity app for reminders, tasks, alarms, smart calendar, weather, habits, focus timer, and AI voice assistant. Plan. Organise. Achieve.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

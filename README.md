@@ -1,11 +1,17 @@
-<div align="center">
+# TaskFlow
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**Plan. Organise. Achieve.**
 
-  <h1>Built with AI Studio</h2>
+All-in-one Android productivity app built with Kotlin, Jetpack Compose, Material 3, Room, Firebase Auth/Firestore, Firebase AI Logic, and Open-Meteo weather.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## How to Download the Installable APK (Not Source Code)
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+Clicking GitHub's **Code → Download ZIP** button always downloads the **source code**, not an Android app installer.
 
-</div>
+To download the installable **`TaskFlow.apk`**:
+
+1. Push this repository to GitHub (if you haven't already).
+2. Open your repository's **Actions** tab and wait for **Build & Release TaskFlow APK** to finish (you can also click **Run workflow** manually).
+3. Open the **Releases** section on the right side of your GitHub repository → **TaskFlow Latest APK** → download **`TaskFlow.apk`**.
+   - Alternatively, download **TaskFlow-APK** from the completed workflow run under **Artifacts**.
+4. You can also export a ready-to-install APK directly from AI Studio's **Settings** menu (**APK / AAB**).

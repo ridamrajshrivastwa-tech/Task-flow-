@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's private profile and cloud-synced TaskFlow preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Primary email address from auth provider." },
+        "photoUrl": { "type": "string", "description": "Optional avatar photo URL." },
+        "phoneNumber": { "type": "string", "description": "Optional verified phone number." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "notificationsEnabled": { "type": "boolean" },
+        "vibrationEnabled": { "type": "boolean" },
+        "defaultSoundKey": { "type": "string" },
+        "language": { "type": "string" },
+        "selectedWeatherCity": { "type": "string" },
+        "favoriteToolsCsv": { "type": "string" },
+        "privacyHidePreviews": { "type": "boolean" },
+        "autoBackupEnabled": { "type": "boolean" },
+        "lastBackupAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "CloudRecord": {
+      "title": "CloudRecord",
+      "description": "User-scoped cloud record storing notes, reminders, tasks, events, habits, habit logs, focus sessions, alarms, or world clocks with 30-day soft delete.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "kind": { "type": "string", "enum": ["note", "reminder", "task", "event", "habit", "habit_log", "focus_session", "alarm", "world_clock"] },
+        "title": { "type": "string", "description": "Short display title for recovery and sync lists." },
+        "summary": { "type": "string", "description": "Compact preview text." },
+        "payload": { "type": "object", "description": "Native key-value field map representing the entity." },
+        "deleted": { "type": "boolean", "description": "True when moved to 30-day Recently Deleted." },
+        "deletedAtMs": { "type": "integer", "description": "Epoch milliseconds when soft-deleted, or 0." },
+        "clientUpdatedAtMs": { "type": "integer", "description": "Client timestamp for offline conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "kind", "title", "payload", "deleted", "deletedAtMs", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "BackupSnapshot": {
+      "title": "BackupSnapshot",
+      "description": "Point-in-time cloud backup metadata and bounded item snapshot for Recovery Centre.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "label": { "type": "string", "description": "Backup label shown in history." },
+        "backupType": { "type": "string", "enum": ["AUTO", "MANUAL"] },
+        "itemCount": { "type": "integer" },
+        "noteCount": { "type": "integer" },
+        "reminderCount": { "type": "integer" },
+        "taskCount": { "type": "integer" },
+        "eventCount": { "type": "integer" },
+        "habitCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["COMPLETED", "FAILED"] },
+        "snapshotItems": { "type": "array", "description": "Bounded snapshot of up to 150 active record maps." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "label", "backupType", "itemCount", "status", "snapshotItems", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and cloud-synced app preferences."
+    },
+    "/users/{userId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/CloudRecord" },
+      "description": "User-isolated cloud records for all TaskFlow entities including soft-deleted items."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupSnapshot" },
+      "description": "User-isolated cloud backup history entries with restorable snapshots."
+    }
+  }
+}

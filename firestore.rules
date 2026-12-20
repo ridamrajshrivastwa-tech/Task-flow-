@@ -1,0 +1,189 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 254)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1024)) &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
+        (!('themeMode' in data) || (data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'])) &&
+        (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+        (!('vibrationEnabled' in data) || data.vibrationEnabled is bool) &&
+        (!('defaultSoundKey' in data) || (data.defaultSoundKey is string && data.defaultSoundKey.size() <= 40)) &&
+        (!('language' in data) || (data.language is string && data.language.size() <= 40)) &&
+        (!('selectedWeatherCity' in data) || (data.selectedWeatherCity is string && data.selectedWeatherCity.size() <= 80)) &&
+        (!('favoriteToolsCsv' in data) || (data.favoriteToolsCsv is string && data.favoriteToolsCsv.size() <= 300)) &&
+        (!('privacyHidePreviews' in data) || data.privacyHidePreviews is bool) &&
+        (!('autoBackupEnabled' in data) || data.autoBackupEnabled is bool) &&
+        (!('lastBackupAtMs' in data) || (data.lastBackupAtMs is int && data.lastBackupAtMs >= 0)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRecordKind(kind) {
+      return kind in [
+        'note',
+        'reminder',
+        'task',
+        'event',
+        'habit',
+        'habit_log',
+        'focus_session',
+        'alarm',
+        'world_clock'
+      ];
+    }
+
+    function isValidCloudRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.kind is string && isValidRecordKind(data.kind) &&
+        data.title is string && data.title.size() <= 240 &&
+        (!('summary' in data) || (data.summary is string && data.summary.size() <= 500)) &&
+        data.payload is map && data.payload.size() <= 30 &&
+        data.deleted is bool &&
+        data.deletedAtMs is int && data.deletedAtMs >= 0 &&
+        data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBackupSnapshot(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.backupType in ['AUTO', 'MANUAL'] &&
+        data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 5000 &&
+        (!('noteCount' in data) || (data.noteCount is int && data.noteCount >= 0 && data.noteCount <= 5000)) &&
+        (!('reminderCount' in data) || (data.reminderCount is int && data.reminderCount >= 0 && data.reminderCount <= 5000)) &&
+        (!('taskCount' in data) || (data.taskCount is int && data.taskCount >= 0 && data.taskCount <= 5000)) &&
+        (!('eventCount' in data) || (data.eventCount is int && data.eventCount >= 0 && data.eventCount <= 5000)) &&
+        (!('habitCount' in data) || (data.habitCount is int && data.habitCount >= 0 && data.habitCount <= 5000)) &&
+        data.status in ['COMPLETED', 'FAILED'] &&
+        data.snapshotItems is list && data.snapshotItems.size() <= 150 &&
+        (data.snapshotItems.size() == 0 || data.snapshotItems[0] is map) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- User Profile & Cloud Preferences ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'photoUrl', 'phoneNumber',
+          'themeMode', 'notificationsEnabled', 'vibrationEnabled',
+          'defaultSoundKey', 'language', 'selectedWeatherCity',
+          'favoriteToolsCsv', 'privacyHidePreviews', 'autoBackupEnabled',
+          'lastBackupAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'photoUrl', 'phoneNumber',
+          'themeMode', 'notificationsEnabled', 'vibrationEnabled',
+          'defaultSoundKey', 'language', 'selectedWeatherCity',
+          'favoriteToolsCsv', 'privacyHidePreviews', 'autoBackupEnabled',
+          'lastBackupAtMs', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- Unified Cloud Records (Notes, Reminders, Tasks, Events, Habits, Logs, Focus, Alarms, Clocks) ---
+      match /records/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(recordId) &&
+          incoming().keys().hasAll([
+            'userId', 'kind', 'title', 'payload',
+            'deleted', 'deletedAtMs', 'clientUpdatedAtMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'kind', 'title', 'summary', 'payload',
+            'deleted', 'deletedAtMs', 'clientUpdatedAtMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(recordId) &&
+          isValidCloudRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().kind == existing().kind &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'summary', 'payload',
+            'deleted', 'deletedAtMs', 'clientUpdatedAtMs',
+            'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+
+      // --- Cloud Backup History Snapshots ---
+      match /backups/{backupId} {
+        allow get: if isOwner(userId) && isValidId(backupId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(backupId) &&
+          incoming().keys().hasAll([
+            'userId', 'label', 'backupType', 'itemCount',
+            'status', 'snapshotItems', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'label', 'backupType', 'itemCount',
+            'noteCount', 'reminderCount', 'taskCount', 'eventCount', 'habitCount',
+            'status', 'snapshotItems', 'createdAt'
+          ]) &&
+          isValidBackupSnapshot(incoming(), userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(backupId);
+      }
+    }
+  }
+}
