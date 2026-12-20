@@ -72,8 +72,7 @@ import com.example.ui.navigation.TaskFlowRoutes
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.auth.safeCurrentUser
 import kotlinx.coroutines.launch
 
 @Composable
@@ -94,7 +93,7 @@ fun ProfileAndSettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val currentUser = Firebase.auth.currentUser
+    val currentUser = remember(context) { safeCurrentUser(context) }
     val photoUrl = currentUser?.photoUrl?.toString()
     val effectiveName = prefs.userName.ifBlank { currentUser?.displayName.orEmpty() }.ifBlank { "TaskFlow User" }
 

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.isFirebaseAvailable
 import com.example.auth.onGoogleSignInClicked
 import com.example.ui.components.TaskFlowBrandMark
 import com.example.ui.theme.ElectricBlue
@@ -73,19 +74,25 @@ import com.example.ui.theme.SkyBlue
 
 @Composable
 fun WelcomeAuthScreen(
-    onSignedIn: () -> Unit
+    onSignedIn: () -> Unit,
+    onContinueOffline: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val firebaseReady = remember(context) { isFirebaseAvailable(context) }
+    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
 
     var isSigningIn by remember { mutableStateOf(false) }
-    var isCheckingSession by remember { mutableStateOf(true) }
+    var isCheckingSession by remember { mutableStateOf(firebaseReady) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showPhoneInfoDialog by remember { mutableStateOf(false) }
     var showAccountModeNote by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(firebaseReady) {
+        if (!firebaseReady || credentialManager == null) {
+            isCheckingSession = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -237,57 +244,109 @@ fun WelcomeAuthScreen(
 
                     Spacer(Modifier.height(20.dp))
 
-                    // Primary: Continue with Google (real Firebase Auth + Credential Manager)
-                    Button(
-                        onClick = {
-                            if (isSigningIn) return@Button
-                            errorMessage = null
-                            isSigningIn = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onAuthSuccess = {
-                                    isSigningIn = false
-                                    onSignedIn()
-                                },
-                                onAuthError = { msg ->
-                                    isSigningIn = false
-                                    errorMessage = msg
-                                },
-                                onAuthCancelled = {
-                                    isSigningIn = false
-                                }
-                            )
-                        },
-                        enabled = !isSigningIn && !isCheckingSession,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isSigningIn || isCheckingSession) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
+                    if (!firebaseReady) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Cloud sign-in is not configured in this APK build yet (missing google-services.json). You can open TaskFlow in Offline Mode to use all local tools, alarms, ringtones, and live weather.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = onContinueOffline,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("continue_offline_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.PhoneAndroid,
+                                contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text(if (isCheckingSession) "Checking session..." else "Signing in...")
-                        } else {
-                            Icon(
-                                Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "Continue with Google",
+                                text = "Continue in Offline Mode",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
+                        }
+                    } else {
+                        // Primary: Continue with Google (real Firebase Auth + Credential Manager)
+                        Button(
+                            onClick = {
+                                if (isSigningIn) return@Button
+                                val cm = credentialManager ?: run {
+                                    errorMessage = "Google Sign-In is unavailable on this device."
+                                    return@Button
+                                }
+                                errorMessage = null
+                                isSigningIn = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = cm,
+                                    scope = scope,
+                                    onAuthSuccess = {
+                                        isSigningIn = false
+                                        onSignedIn()
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningIn = false
+                                        errorMessage = msg
+                                    },
+                                    onAuthCancelled = {
+                                        isSigningIn = false
+                                    }
+                                )
+                            },
+                            enabled = !isSigningIn && !isCheckingSession,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("google_sign_in_button")
+                        ) {
+                            if (isSigningIn || isCheckingSession) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(if (isCheckingSession) "Checking session..." else "Signing in...")
+                            } else {
+                                Icon(
+                                    Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Continue with Google",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 

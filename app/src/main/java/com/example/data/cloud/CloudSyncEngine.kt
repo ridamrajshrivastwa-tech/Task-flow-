@@ -12,9 +12,8 @@ import com.example.data.local.RecentlyDeletedEntity
 import com.example.data.local.TaskFlowDatabase
 import com.example.data.local.UserPreferences
 import com.example.data.local.UserPreferencesRepository
+import com.example.auth.safeCurrentUser
 import com.example.notifications.TaskFlowScheduler
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +53,7 @@ class CloudSyncEngine(
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             scope.launch {
-                if (activeUid != null && Firebase.auth.currentUser?.uid == activeUid) {
+                if (activeUid != null && cloudRepo.isCloudAvailable() && safeCurrentUser(context)?.uid == activeUid) {
                     flushPendingQueue()
                 }
             }
@@ -62,6 +61,13 @@ class CloudSyncEngine(
     }
 
     fun startForUser(uid: String) {
+        if (!cloudRepo.isCloudAvailable()) {
+            _syncState.value = _syncState.value.copy(
+                status = SyncStatus.OFFLINE_PENDING,
+                message = "Offline mode • saved locally on device"
+            )
+            return
+        }
         if (activeUid == uid && recordsListenerJob?.isActive == true) return
         stop()
         activeUid = uid
@@ -277,7 +283,7 @@ class CloudSyncEngine(
 
     suspend fun flushPendingQueue() {
         val uid = activeUid ?: return
-        if (Firebase.auth.currentUser?.uid != uid) return
+        if (!cloudRepo.isCloudAvailable() || safeCurrentUser(context)?.uid != uid) return
         val pending = localDb.pendingSyncDao().getAllSync()
         if (pending.isEmpty()) {
             _syncState.value = _syncState.value.copy(
@@ -353,8 +359,8 @@ class CloudSyncEngine(
 
     suspend fun pullCloudNow(): Result<Int> {
         val uid = activeUid ?: return Result.failure(IllegalStateException("Not signed in."))
-        if (Firebase.auth.currentUser?.uid != uid) {
-            return Result.failure(IllegalStateException("Account changed."))
+        if (!cloudRepo.isCloudAvailable() || safeCurrentUser(context)?.uid != uid) {
+            return Result.failure(IllegalStateException("Cloud sync is unavailable in this build."))
         }
         _syncState.value = _syncState.value.copy(status = SyncStatus.SYNCING, message = "Syncing with cloud...")
         flushPendingQueue()

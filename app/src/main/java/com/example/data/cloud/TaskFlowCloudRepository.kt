@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.example.R
+import com.example.auth.isFirebaseAvailable
 import com.example.data.local.UserPreferences
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -16,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -23,14 +26,31 @@ import java.util.UUID
 
 class TaskFlowCloudRepository(
     private val context: Context,
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    private val injectedDb: FirebaseFirestore? = null
 ) {
-    private val auth = Firebase.auth
+    private val appContext = context.applicationContext
+
+    private val db: FirebaseFirestore? by lazy {
+        if (injectedDb != null) return@lazy injectedDb
+        if (!isFirebaseAvailable(appContext)) return@lazy null
+        runCatching {
+            val dbId = appContext.getString(R.string.firestore_database_id)
+            FirebaseFirestore.getInstance(dbId)
+        }.getOrNull()
+    }
+
+    private val auth: FirebaseAuth? by lazy {
+        if (!isFirebaseAvailable(appContext)) return@lazy null
+        runCatching { Firebase.auth }.getOrNull()
+    }
+
+    fun isCloudAvailable(): Boolean = db != null && auth != null
+
+    private fun requireDb(): FirebaseFirestore =
+        db ?: throw IllegalStateException("Cloud database is not configured in this build.")
 
     private fun requireUserId(): String {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
         if (uid.isNullOrBlank()) {
             throw IllegalStateException("User must be signed in before accessing cloud data.")
         }
@@ -49,72 +69,84 @@ class TaskFlowCloudRepository(
         return cleaned.ifBlank { UUID.randomUUID().toString().replace("-", "").take(20) }.take(120)
     }
 
-    fun observeProfile(expectedUid: String): Flow<UserProfileCloud?> = flow {
-        val uid = requireUserId()
-        if (uid != expectedUid) return@flow
-        val path = "users/$uid"
-        emitAll(
-            db.collection("users").document(uid)
-                .snapshots()
-                .map { snap -> snap.toObject(UserProfileCloud::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
-                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+    fun observeProfile(expectedUid: String): Flow<UserProfileCloud?> {
+        val database = db ?: return emptyFlow()
+        val firebaseAuth = auth ?: return emptyFlow()
+        return flow {
+            val uid = requireUserId()
+            if (uid != expectedUid) return@flow
+            val path = "users/$uid"
+            emitAll(
+                database.collection("users").document(uid)
+                    .snapshots()
+                    .map { snap -> snap.toObject(UserProfileCloud::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .catch { error ->
+                        val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                        if (fsErr == null && error is CancellationException) throw error
+                        if (firebaseAuth.currentUser?.uid == uid) {
+                            handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                        }
+                        throw error
                     }
-                    throw error
-                }
-        )
+            )
+        }
     }
 
-    fun observeRecords(expectedUid: String): Flow<List<CloudRecord>> = flow {
-        val uid = requireUserId()
-        if (uid != expectedUid) return@flow
-        val path = "users/$uid/records"
-        emitAll(
-            db.collection("users").document(uid).collection("records")
-                .snapshots()
-                .map { snap -> snap.toObjects(CloudRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
-                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+    fun observeRecords(expectedUid: String): Flow<List<CloudRecord>> {
+        val database = db ?: return emptyFlow()
+        val firebaseAuth = auth ?: return emptyFlow()
+        return flow {
+            val uid = requireUserId()
+            if (uid != expectedUid) return@flow
+            val path = "users/$uid/records"
+            emitAll(
+                database.collection("users").document(uid).collection("records")
+                    .snapshots()
+                    .map { snap -> snap.toObjects(CloudRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .catch { error ->
+                        val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                        if (fsErr == null && error is CancellationException) throw error
+                        if (firebaseAuth.currentUser?.uid == uid) {
+                            handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                        }
+                        throw error
                     }
-                    throw error
-                }
-        )
+            )
+        }
     }
 
-    fun observeBackups(expectedUid: String): Flow<List<BackupSnapshot>> = flow {
-        val uid = requireUserId()
-        if (uid != expectedUid) return@flow
-        val path = "users/$uid/backups"
-        emitAll(
-            db.collection("users").document(uid).collection("backups")
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(BackupSnapshot::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-                }
-                .catch { error ->
-                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
-                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+    fun observeBackups(expectedUid: String): Flow<List<BackupSnapshot>> {
+        val database = db ?: return emptyFlow()
+        val firebaseAuth = auth ?: return emptyFlow()
+        return flow {
+            val uid = requireUserId()
+            if (uid != expectedUid) return@flow
+            val path = "users/$uid/backups"
+            emitAll(
+                database.collection("users").document(uid).collection("backups")
+                    .snapshots()
+                    .map { snap ->
+                        snap.toObjects(BackupSnapshot::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                        if (fsErr == null && error is CancellationException) throw error
+                        if (firebaseAuth.currentUser?.uid == uid) {
+                            handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            )
+        }
     }
 
     suspend fun upsertUserProfile(prefs: UserPreferences, lastBackupAtMs: Long? = null): Result<Unit> {
         var path = "users/unauthenticated"
         return try {
             val uid = requireUserId()
-            val user = auth.currentUser
-            val docRef = db.collection("users").document(uid)
+            val user = auth?.currentUser
+            val docRef = requireDb().collection("users").document(uid)
             path = docRef.path
             val existing = docRef.get().await()
             val displayName = (prefs.userName.ifBlank { user?.displayName.orEmpty() }).ifBlank { "TaskFlow User" }.take(120)
@@ -168,7 +200,7 @@ class TaskFlowCloudRepository(
         return try {
             val uid = requireUserId()
             val safeId = sanitizeId(recordId)
-            val docRef = db.collection("users").document(uid).collection("records").document(safeId)
+            val docRef = requireDb().collection("users").document(uid).collection("records").document(safeId)
             path = docRef.path
             val existing = docRef.get().await()
             val cleanPayload = payload.filterValues { it != null }.entries.take(30).associate { it.key to it.value }
@@ -219,7 +251,7 @@ class TaskFlowCloudRepository(
         return try {
             val uid = requireUserId()
             val safeId = sanitizeId(recordId)
-            val docRef = db.collection("users").document(uid).collection("records").document(safeId)
+            val docRef = requireDb().collection("users").document(uid).collection("records").document(safeId)
             path = docRef.path
             docRef.update(
                 mapOf(
@@ -243,7 +275,7 @@ class TaskFlowCloudRepository(
         return try {
             val uid = requireUserId()
             val safeId = sanitizeId(recordId)
-            val docRef = db.collection("users").document(uid).collection("records").document(safeId)
+            val docRef = requireDb().collection("users").document(uid).collection("records").document(safeId)
             path = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -264,7 +296,7 @@ class TaskFlowCloudRepository(
         return try {
             val uid = requireUserId()
             val backupId = "bk_${System.currentTimeMillis()}"
-            val docRef = db.collection("users").document(uid).collection("backups").document(backupId)
+            val docRef = requireDb().collection("users").document(uid).collection("backups").document(backupId)
             path = docRef.path
 
             val boundedItems = activeRecords.take(150).map { rec ->
@@ -299,7 +331,7 @@ class TaskFlowCloudRepository(
             )
             docRef.set(payload).await()
 
-            val userDoc = db.collection("users").document(uid)
+            val userDoc = requireDb().collection("users").document(uid)
             val profileSnap = userDoc.get().await()
             if (profileSnap.exists()) {
                 userDoc.update(
@@ -338,7 +370,7 @@ class TaskFlowCloudRepository(
         var path = "users/unauthenticated/backups/$backupId"
         return try {
             val uid = requireUserId()
-            val docRef = db.collection("users").document(uid).collection("backups").document(sanitizeId(backupId))
+            val docRef = requireDb().collection("users").document(uid).collection("backups").document(sanitizeId(backupId))
             path = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -354,7 +386,7 @@ class TaskFlowCloudRepository(
         var path = "users/unauthenticated/records"
         return try {
             val uid = requireUserId()
-            val col = db.collection("users").document(uid).collection("records")
+            val col = requireDb().collection("users").document(uid).collection("records")
             path = col.path
             val snap = col.get().await()
             Result.success(snap.toObjects(CloudRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
@@ -371,11 +403,12 @@ class TaskFlowCloudRepository(
         return try {
             val uid = requireUserId()
             path = "users/$uid"
-            val recordsSnap = db.collection("users").document(uid).collection("records").get().await()
+            val database = requireDb()
+            val recordsSnap = database.collection("users").document(uid).collection("records").get().await()
             recordsSnap.documents.forEach { it.reference.delete().await() }
-            val backupsSnap = db.collection("users").document(uid).collection("backups").get().await()
+            val backupsSnap = database.collection("users").document(uid).collection("backups").get().await()
             backupsSnap.documents.forEach { it.reference.delete().await() }
-            db.collection("users").document(uid).delete().await()
+            database.collection("users").document(uid).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

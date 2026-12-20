@@ -73,9 +73,8 @@ import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.util.TimeUtils
-import com.google.firebase.Firebase
+import com.example.auth.safeCurrentUser
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -89,12 +88,13 @@ fun AccountSettingsScreen(
     onExportPersonalData: suspend () -> String,
     onClearLocalBeforeSignOut: suspend () -> Unit,
     onDeleteCloudData: suspend () -> Result<Unit>,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onLocalSignOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser = Firebase.auth.currentUser
+    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
+    val currentUser = remember(context) { safeCurrentUser(context) }
 
     var showEditName by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
@@ -114,7 +114,7 @@ fun AccountSettingsScreen(
                 "phone" -> "Phone Number (OTP)"
                 else -> it
             }
-        } ?: "Google Sign-In"
+        } ?: if (currentUser == null) "Offline Mode (Local Device)" else "Google Sign-In"
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -346,12 +346,24 @@ fun AccountSettingsScreen(
                 Button(onClick = {
                     showSignOutDialog = false
                     isBusy = true
-                    performSignOut(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        beforeAuthSignOut = { onClearLocalBeforeSignOut() },
-                        onSignOutComplete = { isBusy = false }
-                    )
+                    val cm = credentialManager
+                    if (cm == null || currentUser == null) {
+                        scope.launch {
+                            onClearLocalBeforeSignOut()
+                            isBusy = false
+                            onLocalSignOut()
+                        }
+                    } else {
+                        performSignOut(
+                            credentialManager = cm,
+                            scope = scope,
+                            beforeAuthSignOut = { onClearLocalBeforeSignOut() },
+                            onSignOutComplete = {
+                                isBusy = false
+                                onLocalSignOut()
+                            }
+                        )
+                    }
                 }) { Text("Sign Out") }
             },
             dismissButton = { TextButton(onClick = { showSignOutDialog = false }) { Text("Cancel") } }
@@ -379,11 +391,16 @@ fun AccountSettingsScreen(
                             try {
                                 onDeleteCloudData()
                                 onClearLocalBeforeSignOut()
-                                val user = Firebase.auth.currentUser
+                                val user = safeCurrentUser(context)
                                 if (user != null) {
                                     user.delete().await()
                                 }
-                                performSignOut(credentialManager = credentialManager, scope = scope)
+                                val cm = credentialManager
+                                if (cm != null && user != null) {
+                                    performSignOut(credentialManager = cm, scope = scope)
+                                } else {
+                                    onLocalSignOut()
+                                }
                                 Toast.makeText(context, "Account deleted.", Toast.LENGTH_SHORT).show()
                             } catch (e: FirebaseAuthRecentLoginRequiredException) {
                                 Toast.makeText(

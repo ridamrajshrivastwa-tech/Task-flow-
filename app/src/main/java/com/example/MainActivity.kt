@@ -24,6 +24,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.auth.LOCAL_OFFLINE_UID
+import com.example.auth.isFirebaseAvailable
+import com.example.auth.safeCurrentUser
+import com.example.auth.safeFirebaseAuth
 import com.example.notifications.NotificationHelper
 import com.example.ui.components.AlarmEditorSheet
 import com.example.ui.components.CreateType
@@ -59,9 +63,7 @@ import com.example.ui.theme.TaskFlowTheme
 import com.example.viewmodel.AiAssistantViewModel
 import com.example.viewmodel.TaskFlowViewModel
 import com.example.viewmodel.WeatherViewModel
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,21 +81,27 @@ class MainActivity : ComponentActivity() {
             val aiVm = remember(mainVm) { AiAssistantViewModel(mainVm) }
             val prefs by mainVm.preferences.collectAsStateWithLifecycle()
 
-            var currentUid by remember { mutableStateOf(Firebase.auth.currentUser?.uid) }
-            DisposableEffect(Unit) {
-                val listener = FirebaseAuth.AuthStateListener { auth ->
-                    currentUid = auth.currentUser?.uid
-                }
-                Firebase.auth.addAuthStateListener(listener)
-                onDispose {
-                    Firebase.auth.removeAuthStateListener(listener)
+            val firebaseAvailable = remember { isFirebaseAvailable(this@MainActivity) }
+            val firebaseAuth = remember(firebaseAvailable) { safeFirebaseAuth(this@MainActivity) }
+            var currentUid by remember { mutableStateOf(safeCurrentUser(this@MainActivity)?.uid) }
+            DisposableEffect(firebaseAuth) {
+                if (firebaseAuth == null) {
+                    onDispose { }
+                } else {
+                    val listener = FirebaseAuth.AuthStateListener { auth ->
+                        currentUid = auth.currentUser?.uid
+                    }
+                    firebaseAuth.addAuthStateListener(listener)
+                    onDispose {
+                        firebaseAuth.removeAuthStateListener(listener)
+                    }
                 }
             }
 
-            LaunchedEffect(currentUid) {
+            LaunchedEffect(currentUid, firebaseAvailable) {
                 val uid = currentUid
-                if (uid != null) {
-                    val googleName = Firebase.auth.currentUser?.displayName
+                if (uid != null && uid != LOCAL_OFFLINE_UID && firebaseAvailable) {
+                    val googleName = safeCurrentUser(this@MainActivity)?.displayName
                     if (prefs.userName.isBlank() && !googleName.isNullOrBlank()) {
                         mainVm.setUserName(googleName)
                     }
@@ -122,12 +130,26 @@ class MainActivity : ComponentActivity() {
                     when (stage) {
                         "SPLASH" -> SplashScreen(onFinished = { splashDone = true })
                         "AUTH" -> WelcomeAuthScreen(
-                            onSignedIn = { currentUid = Firebase.auth.currentUser?.uid }
+                            onSignedIn = { currentUid = safeCurrentUser(this@MainActivity)?.uid },
+                            onContinueOffline = {
+                                if (!firebaseAvailable) {
+                                    currentUid = LOCAL_OFFLINE_UID
+                                }
+                            }
                         )
                         "ONBOARDING" -> OnboardingScreen(onComplete = { name -> mainVm.completeOnboarding(name) })
                         else -> {
                             key(currentUid) {
-                                TaskFlowAppHost(mainVm = mainVm, weatherVm = weatherVm, aiVm = aiVm)
+                                TaskFlowAppHost(
+                                    mainVm = mainVm,
+                                    weatherVm = weatherVm,
+                                    aiVm = aiVm,
+                                    onLocalSignOut = {
+                                        if (currentUid == LOCAL_OFFLINE_UID) {
+                                            currentUid = null
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
@@ -141,7 +163,8 @@ class MainActivity : ComponentActivity() {
 private fun TaskFlowAppHost(
     mainVm: TaskFlowViewModel,
     weatherVm: WeatherViewModel,
-    aiVm: AiAssistantViewModel
+    aiVm: AiAssistantViewModel,
+    onLocalSignOut: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -425,6 +448,7 @@ private fun TaskFlowAppHost(
                     onExportPersonalData = { mainVm.repository.exportBackupJson() },
                     onClearLocalBeforeSignOut = { mainVm.clearLocalDataBeforeSignOut() },
                     onDeleteCloudData = { mainVm.deleteAllCloudData() },
+                    onLocalSignOut = onLocalSignOut,
                     onBack = { navController.popBackStack() }
                 )
             }
