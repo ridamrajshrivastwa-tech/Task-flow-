@@ -4,14 +4,12 @@
 
 All-in-one Android productivity app built with Kotlin, Jetpack Compose, Material 3, Room, Firebase Auth/Firestore, Firebase AI Logic, and Open-Meteo weather.
 
-## How to Download the Installable APK (Not Source Code)
+## How to Download the Installable APK
 
-Clicking GitHub's **Code → Download ZIP** button always downloads the **source code**, not an Android app installer.
+Do **not** click **Code → Download ZIP** (that only downloads source code).
 
-To download the installable **`TaskFlow.apk`**:
+Instead, download the built APK directly:
 
-1. Push this repository to GitHub (if you haven't already).
-2. Open your repository's **Actions** tab and wait for **Build & Release TaskFlow APK** to finish (you can also click **Run workflow** manually).
-3. Open the **Releases** section on the right side of your GitHub repository → **TaskFlow Latest APK** → download **`TaskFlow.apk`**.
-   - Alternatively, download **TaskFlow-APK** from the completed workflow run under **Artifacts**.
-4. You can also export a ready-to-install APK directly from AI Studio's **Settings** menu (**APK / AAB**).
+1. **Direct from this repo:** Open **`releases/TaskFlow.apk`** → click **Download raw file** (or **View raw**).
+2. **Automatic GitHub Releases (latest build):** After pushing, the **Build & Release TaskFlow APK** workflow in the **Actions** tab also publishes **`TaskFlow.apk`** under the **Releases** tab on the right side of the repo.
+3. **Direct from AI Studio:** Open **Settings → Export APK / AAB**.
