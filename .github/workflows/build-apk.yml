@@ -25,28 +25,73 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK and accept licenses
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+          SDKMANAGER="$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            echo "Found sdkmanager: $SDKMANAGER"
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+            set -o pipefail
+          else
+            echo "Warning: sdkmanager not found; continuing with preinstalled SDK."
+          fi
+
+          ls -la "$SDK_ROOT/platforms" 2>/dev/null || true
+
+      - name: Check Gradle wrapper
+        id: check_wrapper
+        shell: bash
+        run: |
+          if [ -s gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "has_wrapper=true" >> "$GITHUB_OUTPUT"
+            echo "Gradle wrapper JAR found."
+          else
+            echo "has_wrapper=false" >> "$GITHUB_OUTPUT"
+            echo "Gradle wrapper JAR missing; will install Gradle 9.3.1."
+          fi
+
+      - name: Set up Gradle 9.3.1 (fallback if wrapper JAR is absent)
+        if: steps.check_wrapper.outputs.has_wrapper != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare debug signing keystore
+        shell: bash
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          else
+          if [ -s debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+            if [ -s debug.keystore ] && ! keytool -list -keystore debug.keystore -storepass android > /dev/null 2>&1; then
+              echo "Decoded debug.keystore was invalid; regenerating."
+              rm -f debug.keystore
+            fi
+          fi
+          if [ ! -s debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
-
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        shell: bash
+        run: |
+          if [ -s gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Prepare TaskFlow.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk TaskFlow.apk
+        shell: bash
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TaskFlow.apk
+          ls -lh TaskFlow.apk
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
