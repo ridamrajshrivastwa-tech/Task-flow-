@@ -32,6 +32,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -40,6 +43,12 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.TaskAlt
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,10 +113,83 @@ private fun categoryAccentColor(category: String): Color = when (category.lowerc
     else -> CyanAccent
 }
 
+private fun parseNaturalReminder(raw: String): ReminderEntity? {
+    val text = raw.trim()
+    if (text.length < 3) return null
+    val lower = text.lowercase()
+    val cal = Calendar.getInstance()
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+
+    var recurrence = "NONE"
+    when {
+        "every day" in lower || "daily" in lower -> recurrence = "DAILY"
+        "every week" in lower || "weekly" in lower -> recurrence = "WEEKLY"
+        "every month" in lower || "monthly" in lower -> recurrence = "MONTHLY"
+    }
+
+    var priority = "MEDIUM"
+    when {
+        "urgent" in lower || "important" in lower || "asap" in lower -> priority = "HIGH"
+        "low priority" in lower -> priority = "LOW"
+    }
+
+    if ("tomorrow" in lower) {
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+    } else if ("next week" in lower) {
+        cal.add(Calendar.DAY_OF_YEAR, 7)
+    }
+
+    val timeRegex = Regex("""(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?""", RegexOption.IGNORE_CASE)
+    val match = timeRegex.find(lower)
+    val inMinutesRegex = Regex("""in\s+(\d{1,3})\s*(min|minute|minutes|hr|hour|hours)""", RegexOption.IGNORE_CASE)
+    val inMatch = inMinutesRegex.find(lower)
+
+    if (inMatch != null) {
+        val amount = inMatch.groupValues[1].toIntOrNull() ?: 15
+        val unit = inMatch.groupValues[2].lowercase()
+        if (unit.startsWith("h")) cal.add(Calendar.HOUR_OF_DAY, amount)
+        else cal.add(Calendar.MINUTE, amount)
+    } else if (match != null && (match.groupValues[3].isNotBlank() || lower.contains("at ") || match.groupValues[2].isNotBlank())) {
+        var h = match.groupValues[1].toIntOrNull() ?: 9
+        val m = match.groupValues[2].toIntOrNull() ?: 0
+        val ampm = match.groupValues[3].lowercase()
+        if (ampm == "pm" && h < 12) h += 12
+        if (ampm == "am" && h == 12) h = 0
+        cal.set(Calendar.HOUR_OF_DAY, h.coerceIn(0, 23))
+        cal.set(Calendar.MINUTE, m.coerceIn(0, 59))
+        if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1)
+    } else {
+        cal.add(Calendar.HOUR_OF_DAY, 1)
+    }
+
+    val cleanedTitle = text
+        .replace(Regex("""^(remind me to|remind me|reminder to|set reminder to)\s+""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\b(tomorrow|today|next week|every day|daily|every week|weekly|every month|monthly|urgent|important|asap)\b""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\bin\s+\d{1,3}\s*(?:min|minute|minutes|hr|hour|hours)\b""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .replaceFirstChar { it.uppercase() }
+        .ifBlank { text }
+
+    return ReminderEntity(
+        title = cleanedTitle,
+        triggerAtMillis = cal.timeInMillis,
+        recurrence = recurrence,
+        priority = priority,
+        category = if ("study" in lower || "exam" in lower) "Study"
+        else if ("buy" in lower || "shop" in lower) "Shopping"
+        else if ("water" in lower || "medicine" in lower || "gym" in lower) "Health"
+        else "Personal"
+    )
+}
+
 @Composable
 fun RemindersScreen(
     reminders: List<ReminderEntity>,
     defaultSound: String,
+    use24HourClock: Boolean = false,
     onSave: (ReminderEntity) -> Unit,
     onToggleComplete: (ReminderEntity) -> Unit,
     onSnooze: (ReminderEntity, Int) -> Unit,
@@ -116,11 +198,25 @@ fun RemindersScreen(
 ) {
     var tab by remember { mutableStateOf("UPCOMING") } // UPCOMING, HISTORY
     var query by remember { mutableStateOf("") }
+    var quickAddText by remember { mutableStateOf("") }
+    var parsedPreview by remember { mutableStateOf<ReminderEntity?>(null) }
     var priorityFilter by remember { mutableStateOf("ALL") }
     var categoryFilter by remember { mutableStateOf("ALL") }
     var selectedDateKey by remember { mutableStateOf("ALL") }
     var editing by remember { mutableStateOf<ReminderEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) {
+                quickAddText = spoken
+                parsedPreview = parseNaturalReminder(spoken)
+            }
+        }
+    }
 
     val upcomingDays = remember {
         val list = mutableListOf<String>()
@@ -212,6 +308,78 @@ fun RemindersScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MiniHeroStat("$upcomingCount", "Active")
                             MiniHeroStat("$highCount", "High")
+                        }
+                    }
+                }
+            }
+
+            // Natural Language Smart Quick-Add Bar
+            item {
+                StyledCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = quickAddText,
+                                onValueChange = {
+                                    quickAddText = it
+                                    parsedPreview = parseNaturalReminder(it)
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) },
+                                placeholder = { Text("e.g. Remind me to study tomorrow at 5 PM") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                IconButton(onClick = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your reminder...")
+                                    }
+                                    runCatching { voiceLauncher.launch(intent) }
+                                }) {
+                                    Icon(Icons.Rounded.Mic, contentDescription = "Voice reminder", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                        val preview = parsedPreview
+                        if (preview != null && quickAddText.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(preview.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "${TimeUtils.formatShortDateTime(preview.triggerAtMillis)} • ${preview.category} • ${preview.priority}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onSave(preview.copy(soundKey = defaultSound))
+                                            quickAddText = ""
+                                            parsedPreview = null
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Confirm")
+                                    }
+                                }
+                            }
                         }
                     }
                 }

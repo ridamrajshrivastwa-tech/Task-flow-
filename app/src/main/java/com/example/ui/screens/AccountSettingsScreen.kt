@@ -101,7 +101,7 @@ fun AccountSettingsScreen(
     val localAvatar = remember(context, avatarVersion) {
         localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
     }
-    val displayName = prefs.userName.ifBlank { "TaskFlow User" }
+    val displayName = prefs.userName.ifBlank { "RR User" }
 
     var showEditName by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
@@ -139,7 +139,7 @@ fun AccountSettingsScreen(
                 try {
                     val json = onExportPersonalData()
                     context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                    Toast.makeText(context, "TaskFlow backup exported!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "RR REMINDER backup exported!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
@@ -349,7 +349,7 @@ fun AccountSettingsScreen(
                         title = "Export Personal Data (JSON)",
                         subtitle = "Save a complete backup file on your phone",
                         tag = "download_personal_data_button",
-                        onClick = { exportLauncher.launch("taskflow_backup.json") }
+                        onClick = { exportLauncher.launch("rr_reminder_backup.json") }
                     )
                     HorizontalDivider(modifier = Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     AccountActionRow(

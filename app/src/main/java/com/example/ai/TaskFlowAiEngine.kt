@@ -81,9 +81,12 @@ class TaskFlowAiEngine {
                     "READ_NOTE",
                     "CREATE_EVENT",
                     "SHOW_SCHEDULE",
+                    "START_MEDITATION",
+                    "SHOW_WEATHER",
+                    "SHOW_HABITS",
                     "ANSWER"
                 ),
-                description = "The exact TaskFlow action to execute"
+                description = "The exact RR REMINDER action to execute"
             ),
             "title" to Schema.string(description = "Short title for reminder, task, alarm label, note, or event"),
             "description" to Schema.string(description = "Optional extra details or note content"),
@@ -110,9 +113,9 @@ class TaskFlowAiEngine {
     private fun systemPromptText(): String {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm (EEEE)", Locale.US).format(Date())
         return """
-            You are TaskFlow AI, a sharp, concise voice & text productivity assistant inside the TaskFlow Android app.
+            You are RR AI, a sharp, concise voice & text smart life assistant inside the RR REMINDER Android app.
             Current local date/time: $now.
-            Understand English and Hindi/Hinglish commands naturally.
+            Understand English and Hindi/Hinglish commands naturally (and ignore optional wake phrase "Hey Reminder").
             Convert the user's command into the exact structured action JSON:
             - "Remind me to ..." -> CREATE_REMINDER (fill dateKey, hour 0-23, minute 0-59, recurrence, priority).
             - "Mark/complete reminder ..." -> COMPLETE_REMINDER (fill targetQuery).
@@ -131,6 +134,9 @@ class TaskFlowAiEngine {
             - "Read my note ..." / "Read aloud ..." -> READ_NOTE (fill targetQuery).
             - "Add event ..." / "Schedule meeting ..." -> CREATE_EVENT (fill title, dateKey, hour, minute).
             - "What is on my schedule today?" / "Show upcoming events" -> SHOW_SCHEDULE.
+            - "Start meditation" / "Breathing exercise" / "Relax" -> START_MEDITATION.
+            - "Weather" / "Forecast" / "Temperature" -> SHOW_WEATHER.
+            - "Habits" / "Habit tracker" / "Streaks" -> SHOW_HABITS.
             - Any delete/remove command -> DELETE_REMINDER, DELETE_TASK, or CANCEL_ALARM with requiresConfirmation=true and targetQuery.
             - If the user asks to create a reminder/alarm without a clear time or missing crucial info, use ANSWER to ask a brief follow-up question.
             - Otherwise -> ANSWER with a helpful short replyText.

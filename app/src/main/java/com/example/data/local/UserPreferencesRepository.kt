@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -15,7 +17,15 @@ private val Context.taskFlowDataStore: DataStore<Preferences> by preferencesData
 
 data class UserPreferences(
     val userName: String = "",
-    val themeMode: String = "SYSTEM", // SYSTEM, LIGHT, DARK
+    val themeMode: String = "BLUE_PURPLE", // BLUE_PURPLE, LIGHT, DARK, BLACK_BLUE, WHITE_BLUE
+    val accentKey: String = "PURPLE",      // BLUE, PURPLE, CYAN, ROSE, EMERALD, AMBER, INDIGO
+    val cardStyle: String = "ELEVATED",    // ELEVATED, GLASS, FLAT
+    val backgroundStyle: String = "AURORA", // AURORA, MIDNIGHT, SERENITY, GALLERY, GRADIENT, SOLID, SOFT
+    val customBackgroundVersion: Long = 0L,
+    val backgroundDimAlpha: Float = 0.25f,
+    val iconStyle: String = "GRADIENT",    // GRADIENT, SOFT
+    val fontScale: Float = 1.0f,
+    val use24HourClock: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val notificationsEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
@@ -26,7 +36,19 @@ data class UserPreferences(
     val privacyHidePreviews: Boolean = false,
     val autoBackupEnabled: Boolean = true,
     val lastSyncAtMs: Long = 0L,
-    val lastBackupAtMs: Long = 0L
+    val lastBackupAtMs: Long = 0L,
+    // RR REMINDER extensions persisted cleanly without destructive Room migration
+    val myDaySectionsCsv: String = "CLOCK,WEATHER,ALARMS,REMINDERS,TASKS,EVENTS,HABITS,SHORTCUTS",
+    val dailyFocusTargetMinutes: Int = 60,
+    val smartWakeAlarmIdsCsv: String = "",
+    val favoriteWorldClockIdsCsv: String = "",
+    val meditationFavoritesCsv: String = "rain,ocean,instrumental",
+    val meditationMixesJson: String = "[]",
+    val meditationHistoryJson: String = "[]",
+    val privateNotePin: String = "",
+    val lockedNoteIdsCsv: String = "",
+    val reminderMetaJson: String = "{}",
+    val heyReminderEnabled: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -34,6 +56,14 @@ class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val USER_NAME = stringPreferencesKey("user_name")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_KEY = stringPreferencesKey("accent_key")
+        val CARD_STYLE = stringPreferencesKey("card_style")
+        val BACKGROUND_STYLE = stringPreferencesKey("background_style")
+        val CUSTOM_BG_VERSION = longPreferencesKey("custom_bg_version")
+        val BG_DIM_ALPHA = floatPreferencesKey("bg_dim_alpha")
+        val ICON_STYLE = stringPreferencesKey("icon_style")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
+        val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
@@ -45,13 +75,32 @@ class UserPreferencesRepository(private val context: Context) {
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val LAST_SYNC_AT_MS = longPreferencesKey("last_sync_at_ms")
         val LAST_BACKUP_AT_MS = longPreferencesKey("last_backup_at_ms")
+        val MY_DAY_SECTIONS = stringPreferencesKey("my_day_sections_csv")
+        val DAILY_FOCUS_TARGET = intPreferencesKey("daily_focus_target_min")
+        val SMART_WAKE_ALARM_IDS = stringPreferencesKey("smart_wake_alarm_ids")
+        val FAVORITE_CLOCK_IDS = stringPreferencesKey("favorite_clock_ids")
+        val MEDITATION_FAVS = stringPreferencesKey("meditation_favorites_csv")
+        val MEDITATION_MIXES = stringPreferencesKey("meditation_mixes_json")
+        val MEDITATION_HISTORY = stringPreferencesKey("meditation_history_json")
+        val PRIVATE_NOTE_PIN = stringPreferencesKey("private_note_pin")
+        val LOCKED_NOTE_IDS = stringPreferencesKey("locked_note_ids_csv")
+        val REMINDER_META = stringPreferencesKey("reminder_meta_json")
+        val HEY_REMINDER_ENABLED = booleanPreferencesKey("hey_reminder_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.taskFlowDataStore.data.map { prefs ->
         val favCsv = prefs[Keys.FAVORITE_TOOLS] ?: "alarm,timer,weather,focus,habits,notes"
         UserPreferences(
             userName = prefs[Keys.USER_NAME] ?: "",
-            themeMode = prefs[Keys.THEME_MODE] ?: "SYSTEM",
+            themeMode = prefs[Keys.THEME_MODE] ?: "BLUE_PURPLE",
+            accentKey = prefs[Keys.ACCENT_KEY] ?: "PURPLE",
+            cardStyle = prefs[Keys.CARD_STYLE] ?: "ELEVATED",
+            backgroundStyle = prefs[Keys.BACKGROUND_STYLE] ?: "AURORA",
+            customBackgroundVersion = prefs[Keys.CUSTOM_BG_VERSION] ?: 0L,
+            backgroundDimAlpha = (prefs[Keys.BG_DIM_ALPHA] ?: 0.25f).coerceIn(0.0f, 0.78f),
+            iconStyle = prefs[Keys.ICON_STYLE] ?: "GRADIENT",
+            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
+            use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
@@ -62,7 +111,19 @@ class UserPreferencesRepository(private val context: Context) {
             privacyHidePreviews = prefs[Keys.PRIVACY_HIDE_PREVIEWS] ?: false,
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             lastSyncAtMs = prefs[Keys.LAST_SYNC_AT_MS] ?: 0L,
-            lastBackupAtMs = prefs[Keys.LAST_BACKUP_AT_MS] ?: 0L
+            lastBackupAtMs = prefs[Keys.LAST_BACKUP_AT_MS] ?: 0L,
+            myDaySectionsCsv = prefs[Keys.MY_DAY_SECTIONS]
+                ?: "CLOCK,WEATHER,ALARMS,REMINDERS,TASKS,EVENTS,HABITS,SHORTCUTS",
+            dailyFocusTargetMinutes = prefs[Keys.DAILY_FOCUS_TARGET] ?: 60,
+            smartWakeAlarmIdsCsv = prefs[Keys.SMART_WAKE_ALARM_IDS] ?: "",
+            favoriteWorldClockIdsCsv = prefs[Keys.FAVORITE_CLOCK_IDS] ?: "",
+            meditationFavoritesCsv = prefs[Keys.MEDITATION_FAVS] ?: "rain,ocean,instrumental",
+            meditationMixesJson = prefs[Keys.MEDITATION_MIXES] ?: "[]",
+            meditationHistoryJson = prefs[Keys.MEDITATION_HISTORY] ?: "[]",
+            privateNotePin = prefs[Keys.PRIVATE_NOTE_PIN] ?: "",
+            lockedNoteIdsCsv = prefs[Keys.LOCKED_NOTE_IDS] ?: "",
+            reminderMetaJson = prefs[Keys.REMINDER_META] ?: "{}",
+            heyReminderEnabled = prefs[Keys.HEY_REMINDER_ENABLED] ?: true
         )
     }
 
@@ -72,6 +133,38 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: String) {
         context.taskFlowDataStore.edit { it[Keys.THEME_MODE] = mode }
+    }
+
+    suspend fun setAccentKey(key: String) {
+        context.taskFlowDataStore.edit { it[Keys.ACCENT_KEY] = key }
+    }
+
+    suspend fun setCardStyle(style: String) {
+        context.taskFlowDataStore.edit { it[Keys.CARD_STYLE] = style }
+    }
+
+    suspend fun setBackgroundStyle(style: String) {
+        context.taskFlowDataStore.edit { it[Keys.BACKGROUND_STYLE] = style }
+    }
+
+    suspend fun setCustomBackgroundVersion(version: Long) {
+        context.taskFlowDataStore.edit { it[Keys.CUSTOM_BG_VERSION] = version }
+    }
+
+    suspend fun setBackgroundDimAlpha(alpha: Float) {
+        context.taskFlowDataStore.edit { it[Keys.BG_DIM_ALPHA] = alpha.coerceIn(0.0f, 0.78f) }
+    }
+
+    suspend fun setIconStyle(style: String) {
+        context.taskFlowDataStore.edit { it[Keys.ICON_STYLE] = style }
+    }
+
+    suspend fun setFontScale(scale: Float) {
+        context.taskFlowDataStore.edit { it[Keys.FONT_SCALE] = scale.coerceIn(0.88f, 1.2f) }
+    }
+
+    suspend fun setUse24HourClock(use24h: Boolean) {
+        context.taskFlowDataStore.edit { it[Keys.USE_24H_CLOCK] = use24h }
     }
 
     suspend fun setOnboardingComplete(done: Boolean) {
@@ -121,6 +214,70 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setLastBackupAtMs(ts: Long) {
         context.taskFlowDataStore.edit { it[Keys.LAST_BACKUP_AT_MS] = ts }
+    }
+
+    suspend fun setMyDaySectionsCsv(csv: String) {
+        context.taskFlowDataStore.edit { it[Keys.MY_DAY_SECTIONS] = csv }
+    }
+
+    suspend fun setDailyFocusTargetMinutes(minutes: Int) {
+        context.taskFlowDataStore.edit { it[Keys.DAILY_FOCUS_TARGET] = minutes.coerceIn(10, 480) }
+    }
+
+    suspend fun setSmartWakeAlarm(alarmId: Int, enabled: Boolean) {
+        context.taskFlowDataStore.edit { prefs ->
+            val set = (prefs[Keys.SMART_WAKE_ALARM_IDS] ?: "")
+                .split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableSet()
+            if (enabled) set.add(alarmId) else set.remove(alarmId)
+            prefs[Keys.SMART_WAKE_ALARM_IDS] = set.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun toggleFavoriteWorldClock(clockId: Int) {
+        context.taskFlowDataStore.edit { prefs ->
+            val set = (prefs[Keys.FAVORITE_CLOCK_IDS] ?: "")
+                .split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableSet()
+            if (clockId in set) set.remove(clockId) else set.add(clockId)
+            prefs[Keys.FAVORITE_CLOCK_IDS] = set.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun toggleMeditationFavorite(soundKey: String) {
+        context.taskFlowDataStore.edit { prefs ->
+            val set = (prefs[Keys.MEDITATION_FAVS] ?: "rain,ocean,instrumental")
+                .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            if (soundKey in set) set.remove(soundKey) else set.add(soundKey)
+            prefs[Keys.MEDITATION_FAVS] = set.joinToString(",")
+        }
+    }
+
+    suspend fun setMeditationMixesJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.MEDITATION_MIXES] = json }
+    }
+
+    suspend fun setMeditationHistoryJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.MEDITATION_HISTORY] = json }
+    }
+
+    suspend fun setPrivateNotePin(pin: String) {
+        context.taskFlowDataStore.edit { it[Keys.PRIVATE_NOTE_PIN] = pin }
+    }
+
+    suspend fun toggleLockedNote(noteId: Int) {
+        context.taskFlowDataStore.edit { prefs ->
+            val set = (prefs[Keys.LOCKED_NOTE_IDS] ?: "")
+                .split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableSet()
+            if (noteId in set) set.remove(noteId) else set.add(noteId)
+            prefs[Keys.LOCKED_NOTE_IDS] = set.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun setReminderMetaJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.REMINDER_META] = json }
+    }
+
+    suspend fun setHeyReminderEnabled(enabled: Boolean) {
+        context.taskFlowDataStore.edit { it[Keys.HEY_REMINDER_ENABLED] = enabled }
     }
 
     suspend fun clearSessionTimestamps() {

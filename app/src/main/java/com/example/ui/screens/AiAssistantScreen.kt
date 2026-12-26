@@ -51,13 +51,16 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -128,7 +131,9 @@ fun AiAssistantScreen(
     onDismissError: () -> Unit,
     language: String = "English",
     onLanguageChange: (String) -> Unit = {},
-    latestSpokenReply: Pair<Long, String>? = null
+    latestSpokenReply: Pair<Long, String>? = null,
+    heyReminderEnabled: Boolean = true,
+    onToggleHeyReminder: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
@@ -308,8 +313,10 @@ fun AiAssistantScreen(
             SuggestedCommand("Create an Alarm", "Set an alarm for 6 AM", Icons.Rounded.Alarm, IndigoAccent),
             SuggestedCommand("Start a Timer", "Start a 20-minute timer", Icons.Rounded.Timer, CyanAccent),
             SuggestedCommand("Add a Task", "Create a shopping task", Icons.Rounded.TaskAlt, SuccessEmerald),
-            SuggestedCommand("Read Latest Note", "Read my latest note", Icons.Rounded.EditNote, VioletAccent),
-            SuggestedCommand("Today's Schedule", "What is on my schedule today?", Icons.Rounded.CalendarMonth, RoyalBlue)
+            SuggestedCommand("Start Meditation", "Start meditation", Icons.Rounded.Spa, VioletAccent),
+            SuggestedCommand("Check Weather", "What is the weather?", Icons.Rounded.Cloud, SkyBlue),
+            SuggestedCommand("Habit Tracker", "Show my habits", Icons.Rounded.TrackChanges, RoyalBlue),
+            SuggestedCommand("Today's Schedule", "What is on my schedule today?", Icons.Rounded.CalendarMonth, IndigoAccent)
         )
     }
 
@@ -357,7 +364,7 @@ fun AiAssistantScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("TaskFlow AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("RR AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
@@ -371,6 +378,7 @@ fun AiAssistantScreen(
                                     isListening -> "Listening..."
                                     isSpeaking -> "Speaking reply..."
                                     uiState is AiUiState.Thinking -> "Thinking..."
+                                    heyReminderEnabled -> "\"Hey Reminder\" • $language"
                                     else -> "Ready • $language"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
@@ -471,11 +479,38 @@ fun AiAssistantScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Speak in English or Hindi to create reminders, alarms, tasks, notes, timers, or check your day.",
+                        text = if (heyReminderEnabled) "Say \"Hey Reminder\" or tap the mic — English & Hindi supported, even offline." else "Speak or type in English or Hindi to manage your day, even offline.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        onClick = { onToggleHeyReminder(!heyReminderEnabled) },
+                        shape = CircleShape,
+                        color = if (heyReminderEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (heyReminderEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_hey_reminder_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = if (heyReminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (heyReminderEnabled) "\"Hey Reminder\" Phrase: ON" else "\"Hey Reminder\" Phrase: OFF",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (heyReminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 // Categorized Suggestion Cards (2-column)
@@ -564,7 +599,7 @@ fun AiAssistantScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("TaskFlow AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text("RR AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                         if (ttsReady) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Rounded.VolumeUp,

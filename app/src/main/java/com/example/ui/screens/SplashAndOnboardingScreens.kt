@@ -145,14 +145,14 @@ fun SplashScreen(onFinished: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(22.dp))
             Text(
-                text = "TaskFlow",
-                style = MaterialTheme.typography.displayLarge,
+                text = "RR REMINDER",
+                style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Plan. Organise. Achieve.",
+                text = "Your Smart Life Assistant",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White.copy(alpha = 0.88f)
             )
@@ -192,7 +192,7 @@ fun OnboardingScreen(
                 badge = "Deep Focus & Habits",
                 badgeIcon = Icons.Rounded.Timer,
                 title = "Build Habits & Deep Focus",
-                description = "Stay consistent with habit streaks, Pomodoro focus sessions, live Indian weather, and insightful reports.",
+                description = "Stay consistent with habit streaks, Focus Room ambience, Meditation sound mixer, and live GPS weather alerts.",
                 imageRes = R.drawable.img_onboarding_focus
             )
         )
@@ -232,7 +232,7 @@ fun OnboardingScreen(
                 TaskFlowBrandMark(sizeDp = 34)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "TaskFlow",
+                    "RR REMINDER",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground

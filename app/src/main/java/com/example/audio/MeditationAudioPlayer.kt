@@ -10,6 +10,7 @@ import android.util.Log
 import com.example.notifications.CustomRingtoneHelper
 import java.io.File
 import java.util.Random
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
@@ -23,20 +24,30 @@ enum class MeditationSound(
     val title: String,
     val subtitle: String
 ) {
-    RAIN("rain", "Soft Rain", "Gentle warm shower"),
+    RAIN("rain", "Rain Sounds", "Gentle rainfall on leaves"),
     OCEAN("ocean", "Ocean Waves", "Calm rolling tide"),
-    OM("om", "Om Drone", "432 Hz deep harmony"),
-    BOWL("bowl", "Singing Bowl", "Crystal chime pulse"),
-    FOREST("forest", "Forest Breeze", "Soft rustling air"),
-    CUSTOM("custom", "My Audio", "Chosen from phone")
+    FOREST("forest", "Forest Ambience", "Deep peaceful woodland"),
+    BIRDS("birds", "Birds Singing", "Morning garden chirps"),
+    WATERFALL("waterfall", "Waterfall", "Steady soothing cascade"),
+    WIND("wind", "Wind Sounds", "Soft mountain breeze"),
+    INSTRUMENTAL("instrumental", "Calm Instrumental", "Warm harmonic pad"),
+    GUIDED("guided", "Guided Tone", "432 Hz focus resonance"),
+    CUSTOM("custom", "My Audio File", "Chosen from phone")
 }
 
+/**
+ * Multi-track offline audio engine that mixes up to 8 calming synthesized sounds
+ * simultaneously plus an optional custom looping audio file from device storage.
+ * All audio is generated locally in real time (100% royalty-free, zero broken URLs).
+ */
 class MeditationAudioPlayer {
     @Volatile
     private var playing = false
 
     @Volatile
-    private var volume = 0.7f
+    private var masterVolume = 0.85f
+
+    private val trackVolumes = ConcurrentHashMap<String, Float>()
 
     @Volatile
     private var trackThread: Thread? = null
@@ -47,24 +58,73 @@ class MeditationAudioPlayer {
     @Volatile
     private var mediaPlayer: MediaPlayer? = null
 
+    @Volatile
+    private var currentCustomKey: String? = null
+
     fun setVolume(value: Float) {
+        masterVolume = value.coerceIn(0f, 1f)
+        updateMediaPlayerVolume()
+    }
+
+    fun setTrackVolume(key: String, value: Float) {
         val clamped = value.coerceIn(0f, 1f)
-        volume = clamped
-        try {
-            mediaPlayer?.setVolume(clamped, clamped)
-        } catch (_: Exception) {
+        trackVolumes[key] = clamped
+        if (key == MeditationSound.CUSTOM.key) {
+            updateMediaPlayerVolume()
         }
+    }
+
+    fun getTrackVolume(key: String): Float = trackVolumes[key] ?: 0f
+
+    private fun updateMediaPlayerVolume() {
+        val customVol = (trackVolumes[MeditationSound.CUSTOM.key] ?: 0f) * masterVolume
         try {
-            audioTrack?.setVolume(clamped)
+            mediaPlayer?.setVolume(customVol, customVol)
         } catch (_: Exception) {
         }
     }
 
     fun startBuiltIn(sound: MeditationSound, initialVolume: Float) {
+        val map = mutableMapOf<String, Float>()
+        map[sound.key] = 1.0f
+        startMixer(
+            context = null,
+            volumes = map,
+            customSoundKey = null,
+            master = initialVolume
+        )
+    }
+
+    fun startCustom(
+        context: Context,
+        soundKey: String,
+        initialVolume: Float,
+        onError: () -> Unit = {}
+    ) {
+        startMixer(
+            context = context,
+            volumes = mapOf(MeditationSound.CUSTOM.key to 1.0f),
+            customSoundKey = soundKey,
+            master = initialVolume,
+            onCustomError = onError
+        )
+    }
+
+    fun startMixer(
+        context: Context?,
+        volumes: Map<String, Float>,
+        customSoundKey: String?,
+        master: Float = masterVolume,
+        onCustomError: () -> Unit = {}
+    ) {
         stop()
-        volume = initialVolume.coerceIn(0f, 1f)
+        masterVolume = master.coerceIn(0f, 1f)
+        trackVolumes.clear()
+        volumes.forEach { (k, v) -> trackVolumes[k] = v.coerceIn(0f, 1f) }
+        currentCustomKey = customSoundKey
         playing = true
 
+        // 1. Start PCM multi-track synthesizer thread
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -89,108 +149,34 @@ class MeditationAudioPlayer {
                 .build()
         } catch (e: Exception) {
             Log.w(TAG, "AudioTrack init failed: ${e.message}")
-            playing = false
-            return
+            null
         }
 
-        audioTrack = track
-        try {
-            track.setVolume(volume)
-            track.play()
-        } catch (e: Exception) {
-            Log.w(TAG, "AudioTrack play failed: ${e.message}")
-            stop()
-            return
-        }
-
-        trackThread = thread(name = "meditation-synth-${sound.key}", isDaemon = true) {
-            val chunk = ShortArray(2048)
-            val rng = Random(42L)
-            var sampleIndex = 0L
-            var lp1 = 0.0
-            var lp2 = 0.0
-            var brown = 0.0
-
-            while (playing) {
-                for (i in chunk.indices) {
-                    val t = sampleIndex.toDouble() / SAMPLE_RATE.toDouble()
-                    val s = when (sound) {
-                        MeditationSound.RAIN -> {
-                            val w = rng.nextDouble() * 2.0 - 1.0
-                            lp1 = 0.88 * lp1 + 0.12 * w
-                            lp2 = 0.94 * lp2 + 0.06 * lp1
-                            val gentleDrop = if (rng.nextInt(1800) == 0) (rng.nextDouble() * 0.25) else 0.0
-                            (lp1 * 0.42 + lp2 * 0.35 + gentleDrop) * 0.55
-                        }
-                        MeditationSound.OCEAN -> {
-                            val w = rng.nextDouble() * 2.0 - 1.0
-                            brown = (brown + 0.025 * w).coerceIn(-1.0, 1.0)
-                            brown *= 0.992
-                            val waveEnv = 0.28 + 0.72 * (0.5 + 0.5 * sin(2.0 * PI * 0.11 * t))
-                            val foam = (w * 0.06) * (waveEnv * waveEnv)
-                            (brown * 1.45 * waveEnv + foam) * 0.75
-                        }
-                        MeditationSound.OM -> {
-                            val f0 = 108.0 // 432 Hz / 4
-                            val vibrato = 1.0 + 0.002 * sin(2.0 * PI * 0.25 * t)
-                            val breathe = 0.65 + 0.35 * sin(2.0 * PI * 0.12 * t)
-                            val h1 = sin(2.0 * PI * f0 * vibrato * t) * 0.45
-                            val h2 = sin(2.0 * PI * f0 * 2.0 * t) * 0.22
-                            val h3 = sin(2.0 * PI * f0 * 3.0 * t) * 0.10
-                            val h4 = sin(2.0 * PI * 432.0 * t) * 0.05
-                            (h1 + h2 + h3 + h4) * breathe * 0.62
-                        }
-                        MeditationSound.BOWL -> {
-                            val cycle = t % 6.0
-                            val env = exp(-cycle * 0.65)
-                            val attack = (cycle / 0.06).coerceAtMost(1.0)
-                            val tone = sin(2.0 * PI * 256.0 * t) * 0.5 +
-                                sin(2.0 * PI * 512.8 * t) * 0.26 +
-                                sin(2.0 * PI * 771.2 * t) * 0.12 +
-                                sin(2.0 * PI * 1024.0 * t) * 0.05
-                            tone * env * attack * 0.72
-                        }
-                        MeditationSound.FOREST -> {
-                            val w = rng.nextDouble() * 2.0 - 1.0
-                            lp1 = 0.96 * lp1 + 0.04 * w
-                            lp2 = 0.99 * lp2 + 0.01 * lp1
-                            val breeze = 0.35 + 0.65 * (0.5 + 0.5 * sin(2.0 * PI * 0.08 * t))
-                            val harmonic = sin(2.0 * PI * 220.0 * t) * 0.012 * breeze
-                            (lp2 * 1.9 + lp1 * 0.35) * breeze * 0.55 + harmonic
-                        }
-                        MeditationSound.CUSTOM -> 0.0
-                    }
-                    val v = (s * 32767.0).toInt().coerceIn(-32000, 32000)
-                    chunk[i] = v.toShort()
-                    sampleIndex++
-                }
-                if (!playing) break
-                try {
-                    val written = track.write(chunk, 0, chunk.size)
-                    if (written < 0) break
-                } catch (_: Exception) {
-                    break
-                }
+        if (track != null) {
+            audioTrack = track
+            try {
+                track.play()
+                startSynthLoop(track)
+            } catch (e: Exception) {
+                Log.w(TAG, "AudioTrack play failed: ${e.message}")
+                try { track.release() } catch (_: Exception) {}
+                audioTrack = null
             }
+        }
+
+        // 2. Optionally start looping custom audio file from device storage
+        val customVol = trackVolumes[MeditationSound.CUSTOM.key] ?: 0f
+        if (context != null && !customSoundKey.isNullOrBlank() && customVol > 0.01f) {
+            startCustomPlayer(context.applicationContext, customSoundKey, attrs, onCustomError)
         }
     }
 
-    fun startCustom(
-        context: Context,
+    private fun startCustomPlayer(
+        appCtx: Context,
         soundKey: String,
-        initialVolume: Float,
-        onError: () -> Unit = {}
+        attrs: AudioAttributes,
+        onError: () -> Unit
     ) {
-        stop()
-        volume = initialVolume.coerceIn(0f, 1f)
-        playing = true
-        val appCtx = context.applicationContext
-
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-
         try {
             val localFile: File? = CustomRingtoneHelper.extractLocalFile(soundKey)
             val uri: Uri? = CustomRingtoneHelper.extractUri(soundKey)
@@ -205,9 +191,9 @@ class MeditationAudioPlayer {
                     throw IllegalStateException("No audio source")
                 }
                 isLooping = true
-                setVolume(volume, volume)
+                val eff = (trackVolumes[MeditationSound.CUSTOM.key] ?: 0f) * masterVolume
+                setVolume(eff, eff)
                 setOnErrorListener { _, _, _ ->
-                    playing = false
                     onError()
                     true
                 }
@@ -217,9 +203,137 @@ class MeditationAudioPlayer {
             mediaPlayer = mp
         } catch (e: Exception) {
             Log.w(TAG, "Custom meditation audio failed: ${e.message}")
-            playing = false
             onError()
         }
+    }
+
+    private fun startSynthLoop(track: AudioTrack) {
+        trackThread = thread(name = "rr-meditation-mixer", isDaemon = true) {
+            val chunk = ShortArray(2048)
+            val rng = Random(42L)
+            var sampleIndex = 0L
+            var rainLp1 = 0.0
+            var rainLp2 = 0.0
+            var brownOcean = 0.0
+            var wfLp = 0.0
+            var windLp1 = 0.0
+            var windLp2 = 0.0
+            var birdStart = -10.0
+            var birdFreq = 2600.0
+            var birdChirpLen = 0.14
+
+            while (playing) {
+                val vRain = trackVolumes[MeditationSound.RAIN.key] ?: 0f
+                val vOcean = trackVolumes[MeditationSound.OCEAN.key] ?: 0f
+                val vForest = trackVolumes[MeditationSound.FOREST.key] ?: 0f
+                val vBirds = trackVolumes[MeditationSound.BIRDS.key] ?: 0f
+                val vWaterfall = trackVolumes[MeditationSound.WATERFALL.key] ?: 0f
+                val vWind = trackVolumes[MeditationSound.WIND.key] ?: 0f
+                val vInst = trackVolumes[MeditationSound.INSTRUMENTAL.key] ?: 0f
+                val vGuided = trackVolumes[MeditationSound.GUIDED.key] ?: 0f
+                val master = masterVolume
+
+                var activeWeight = vRain + vOcean + vForest + vBirds + vWaterfall + vWind + vInst + vGuided
+                if (activeWeight < 1f) activeWeight = 1f
+                val gainNorm = (1.0 / kotlin.math.sqrt(activeWeight.toDouble())).coerceAtMost(1.0)
+
+                for (i in chunk.indices) {
+                    val t = sampleIndex.toDouble() / SAMPLE_RATE.toDouble()
+                    var mix = 0.0
+
+                    if (vRain > 0.005f) {
+                        val w = rng.nextDouble() * 2.0 - 1.0
+                        rainLp1 = 0.87 * rainLp1 + 0.13 * w
+                        rainLp2 = 0.94 * rainLp2 + 0.06 * rainLp1
+                        val drop = if (rng.nextInt(1700) == 0) rng.nextDouble() * 0.25 else 0.0
+                        mix += (rainLp1 * 0.42 + rainLp2 * 0.35 + drop) * 0.62 * vRain
+                    }
+
+                    if (vOcean > 0.005f) {
+                        val w = rng.nextDouble() * 2.0 - 1.0
+                        brownOcean = (brownOcean + 0.024 * w).coerceIn(-1.0, 1.0) * 0.992
+                        val waveEnv = 0.26 + 0.74 * (0.5 + 0.5 * sin(2.0 * PI * 0.105 * t))
+                        val foam = (w * 0.06) * (waveEnv * waveEnv)
+                        mix += (brownOcean * 1.45 * waveEnv + foam) * 0.78 * vOcean
+                    }
+
+                    if (vForest > 0.005f) {
+                        val w = rng.nextDouble() * 2.0 - 1.0
+                        windLp1 = 0.95 * windLp1 + 0.05 * w
+                        val rustle = 0.3 + 0.7 * (0.5 + 0.5 * sin(2.0 * PI * 0.07 * t))
+                        val canopy = sin(2.0 * PI * 196.0 * t) * 0.015 * rustle
+                        mix += (windLp1 * 0.68 * rustle + canopy) * 0.65 * vForest
+                    }
+
+                    if (vBirds > 0.005f) {
+                        if (t - birdStart > birdChirpLen + 0.35 && rng.nextInt(9500) == 0) {
+                            birdStart = t
+                            birdFreq = 2100.0 + rng.nextDouble() * 1400.0
+                            birdChirpLen = 0.10 + rng.nextDouble() * 0.12
+                        }
+                        val dt = t - birdStart
+                        if (dt in 0.0..birdChirpLen) {
+                            val env = sin(PI * (dt / birdChirpLen))
+                            val chirpF = birdFreq + sin(2.0 * PI * 28.0 * dt) * 320.0 + dt * 1800.0
+                            mix += sin(2.0 * PI * chirpF * t) * env * 0.20 * vBirds
+                        }
+                    }
+
+                    if (vWaterfall > 0.005f) {
+                        val w = rng.nextDouble() * 2.0 - 1.0
+                        wfLp = 0.76 * wfLp + 0.24 * w
+                        mix += (wfLp * 0.55 + w * 0.08) * 0.58 * vWaterfall
+                    }
+
+                    if (vWind > 0.005f) {
+                        val w = rng.nextDouble() * 2.0 - 1.0
+                        windLp2 = 0.98 * windLp2 + 0.02 * w
+                        val gust = 0.25 + 0.75 * (0.5 + 0.5 * sin(2.0 * PI * 0.13 * t))
+                        mix += (windLp2 * 1.95 * gust) * 0.72 * vWind
+                    }
+
+                    if (vInst > 0.005f) {
+                        // Gentle Cmaj7 ambient harmonic pad
+                        val swell = 0.55 + 0.45 * sin(2.0 * PI * 0.08 * t)
+                        val pad = sin(2.0 * PI * 130.81 * t) * 0.24 +
+                            sin(2.0 * PI * 164.81 * t) * 0.18 +
+                            sin(2.0 * PI * 196.00 * t) * 0.16 +
+                            sin(2.0 * PI * 246.94 * t) * 0.11 +
+                            sin(2.0 * PI * 329.63 * t) * 0.07
+                        mix += pad * swell * 0.72 * vInst
+                    }
+
+                    if (vGuided > 0.005f) {
+                        val cycle = t % 7.0
+                        val bellEnv = exp(-cycle * 0.6) * (cycle / 0.08).coerceAtMost(1.0)
+                        val drone = sin(2.0 * PI * 108.0 * t) * 0.30 +
+                            sin(2.0 * PI * 216.0 * t) * 0.14
+                        val bell = sin(2.0 * PI * 432.0 * t) * 0.24 * bellEnv
+                        mix += (drone * 0.55 + bell) * 0.68 * vGuided
+                    }
+
+                    val scaled = (mix * gainNorm * master * 32767.0).toInt().coerceIn(-32000, 32000)
+                    chunk[i] = scaled.toShort()
+                    sampleIndex++
+                }
+                if (!playing) break
+                try {
+                    val written = track.write(chunk, 0, chunk.size)
+                    if (written < 0) break
+                } catch (_: Exception) {
+                    break
+                }
+            }
+        }
+    }
+
+    fun ensureCustomStarted(context: Context, soundKey: String, onError: () -> Unit = {}) {
+        if (!playing || mediaPlayer != null) return
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        startCustomPlayer(context.applicationContext, soundKey, attrs, onError)
     }
 
     fun stop() {

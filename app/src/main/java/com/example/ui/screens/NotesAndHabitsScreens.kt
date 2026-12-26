@@ -41,8 +41,11 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -107,9 +110,22 @@ private fun noteCategoryPalette(category: String, isDark: Boolean): Pair<Color, 
     return accent to softBg
 }
 
+private fun summarizeNoteText(title: String, body: String): String {
+    val lines = body.lines().map { it.trim().removePrefix("•").removePrefix("☐").removePrefix("#").trim() }
+        .filter { it.isNotBlank() }
+    if (lines.isEmpty()) return "\"$title\" currently has no text content to summarize."
+    val bullets = lines.take(4).joinToString("\n") { "• $it" }
+    val wordCount = body.split(Regex("\\s+")).count { it.isNotBlank() }
+    return "Key points ($wordCount words):\n\n$bullets"
+}
+
 @Composable
 fun NotesScreen(
     notes: List<NoteEntity>,
+    privateNotePin: String = "",
+    lockedNoteIds: Set<Int> = emptySet(),
+    onSetPrivatePin: (String) -> Unit = {},
+    onToggleNoteLock: (Int) -> Unit = {},
     onSave: (NoteEntity) -> Unit,
     onTogglePin: (NoteEntity) -> Unit,
     onDelete: (Int) -> Unit,
@@ -119,6 +135,11 @@ fun NotesScreen(
     var categoryFilter by remember { mutableStateOf("All") }
     var editing by remember { mutableStateOf<NoteEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var summaryNote by remember { mutableStateOf<NoteEntity?>(null) }
+    var pinDialogNote by remember { mutableStateOf<NoteEntity?>(null) }
+    var pinDialogMode by remember { mutableStateOf("UNLOCK") } // SETUP, UNLOCK, TOGGLE_LOCK
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf("") }
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val pinnedCount = remember(notes) { notes.count { it.isPinned } }
@@ -228,6 +249,7 @@ fun NotesScreen(
             } else {
                 items(filtered, key = { it.id }) { note ->
                     val (accent, softBg) = noteCategoryPalette(note.category, isDark)
+                    val isLocked = note.id in lockedNoteIds
                     val images = remember(note.content) { NoteContentCodec.extractImageUris(note.content) }
                     val cleanBody = remember(note.content) { NoteContentCodec.stripImageTags(note.content) }
 
@@ -235,7 +257,17 @@ fun NotesScreen(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = if (note.isPinned) softBg else MaterialTheme.colorScheme.surface,
                         borderColor = if (note.isPinned) accent.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant,
-                        onClick = { editing = note; showEditor = true }
+                        onClick = {
+                            if (isLocked && privateNotePin.isNotBlank()) {
+                                pinInput = ""
+                                pinError = ""
+                                pinDialogMode = "UNLOCK"
+                                pinDialogNote = note
+                            } else {
+                                editing = note
+                                showEditor = true
+                            }
+                        }
                     ) {
                         Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                             Box(modifier = Modifier.width(6.dp).fillMaxHeight().background(accent))
@@ -255,10 +287,38 @@ fun NotesScreen(
                                             if (note.isPinned) {
                                                 AccentBadge("Pinned", accent, icon = Icons.Rounded.PushPin)
                                             }
-                                            if (images.isNotEmpty()) {
+                                            if (isLocked) {
+                                                AccentBadge("Locked", MaterialTheme.colorScheme.primary, icon = Icons.Rounded.Lock)
+                                            }
+                                            if (!isLocked && images.isNotEmpty()) {
                                                 AccentBadge("${images.size}", CyanAccent, icon = Icons.Rounded.Image)
                                             }
                                         }
+                                    }
+                                    if (!isLocked) {
+                                        IconButton(onClick = { summaryNote = note }) {
+                                            Icon(Icons.Rounded.Summarize, contentDescription = "Summarize note", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                                        }
+                                    }
+                                    IconButton(onClick = {
+                                        if (privateNotePin.isBlank()) {
+                                            pinInput = ""
+                                            pinError = ""
+                                            pinDialogMode = "SETUP"
+                                            pinDialogNote = note
+                                        } else {
+                                            pinInput = ""
+                                            pinError = ""
+                                            pinDialogMode = "TOGGLE_LOCK"
+                                            pinDialogNote = note
+                                        }
+                                    }) {
+                                        Icon(
+                                            imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                            contentDescription = if (isLocked) "Unlock note" else "Lock note",
+                                            tint = if (isLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
+                                        )
                                     }
                                     IconButton(onClick = { onTogglePin(note) }) {
                                         Icon(
@@ -268,35 +328,41 @@ fun NotesScreen(
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    IconButton(onClick = { editing = note; showEditor = true }) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit note", modifier = Modifier.size(19.dp))
-                                    }
                                     IconButton(onClick = { onDelete(note.id) }) {
                                         Icon(Icons.Rounded.Delete, contentDescription = "Delete note", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                                     }
                                 }
-                                if (cleanBody.isNotBlank()) {
+                                if (isLocked) {
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = cleanBody,
+                                        text = "🔒 Private note protected by PIN. Tap to unlock.",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                }
-                                if (images.isNotEmpty()) {
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        images.take(3).forEach { uriStr ->
-                                            AsyncImage(
-                                                model = uriStr,
-                                                contentDescription = "Note attachment",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(64.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                            )
+                                } else {
+                                    if (cleanBody.isNotBlank()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = cleanBody,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 4,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (images.isNotEmpty()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            images.take(3).forEach { uriStr ->
+                                                AsyncImage(
+                                                    model = uriStr,
+                                                    contentDescription = "Note attachment",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(64.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -312,6 +378,70 @@ fun NotesScreen(
                 }
             }
         }
+    }
+
+    summaryNote?.let { target ->
+        AlertDialog(
+            onDismissRequest = { summaryNote = null },
+            title = { Text("Smart Summary") },
+            text = { Text(summarizeNoteText(target.title, NoteContentCodec.stripImageTags(target.content))) },
+            confirmButton = {
+                Button(onClick = { summaryNote = null }) { Text("Done") }
+            }
+        )
+    }
+
+    pinDialogNote?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pinDialogNote = null },
+            title = {
+                Text(
+                    when (pinDialogMode) {
+                        "SETUP" -> "Set 4-Digit Note PIN"
+                        "TOGGLE_LOCK" -> if (target.id in lockedNoteIds) "Remove Note Lock" else "Lock Note with PIN"
+                        else -> "Unlock Private Note"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(4); pinError = "" },
+                        label = { Text("4-digit PIN") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    if (pinError.isNotBlank()) {
+                        Text(pinError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (pinDialogMode == "SETUP") {
+                        if (pinInput.length == 4) {
+                            onSetPrivatePin(pinInput)
+                            onToggleNoteLock(target.id)
+                            pinDialogNote = null
+                        } else {
+                            pinError = "Enter exactly 4 digits"
+                        }
+                    } else if (pinInput == privateNotePin) {
+                        if (pinDialogMode == "TOGGLE_LOCK") {
+                            onToggleNoteLock(target.id)
+                        } else {
+                            editing = target
+                            showEditor = true
+                        }
+                        pinDialogNote = null
+                    } else {
+                        pinError = "Incorrect PIN"
+                    }
+                }) { Text(if (pinDialogMode == "SETUP") "Save & Lock" else "Continue") }
+            },
+            dismissButton = { TextButton(onClick = { pinDialogNote = null }) { Text("Cancel") } }
+        )
     }
 
     if (showEditor) {

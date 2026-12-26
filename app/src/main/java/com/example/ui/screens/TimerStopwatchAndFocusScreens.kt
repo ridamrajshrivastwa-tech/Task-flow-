@@ -33,11 +33,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.runtime.DisposableEffect
+import com.example.audio.MeditationAudioPlayer
+import com.example.audio.MeditationSound
+import com.example.ui.components.AnimatedProgressRing
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -445,6 +452,8 @@ private val FOCUS_THEMES = listOf(
 fun FocusModeScreen(
     focusState: FocusState,
     sessions: List<FocusSessionEntity>,
+    dailyTargetMinutes: Int = 60,
+    onSetDailyTarget: (Int) -> Unit = {},
     onConfigure: (String, Int) -> Unit,
     onToggle: () -> Unit,
     onReset: () -> Unit,
@@ -452,14 +461,34 @@ fun FocusModeScreen(
     onBack: () -> Unit
 ) {
     var showCustomFocusDialog by remember { mutableStateOf(false) }
+    var showTargetDialog by remember { mutableStateOf(false) }
     var themeIndex by remember { mutableIntStateOf(0) }
+    var distractionFree by remember { mutableStateOf(false) }
+    var selectedAmbient by remember { mutableStateOf("OFF") }
+    val ambientPlayer = remember { MeditationAudioPlayer() }
     val activeTheme = FOCUS_THEMES[themeIndex]
+
+    DisposableEffect(Unit) {
+        onDispose { ambientPlayer.stop() }
+    }
+
+    fun selectAmbient(key: String) {
+        selectedAmbient = key
+        when (key) {
+            "RAIN" -> ambientPlayer.startBuiltIn(MeditationSound.RAIN, 0.55f)
+            "FOREST" -> ambientPlayer.startBuiltIn(MeditationSound.FOREST, 0.55f)
+            "WATERFALL" -> ambientPlayer.startBuiltIn(MeditationSound.WATERFALL, 0.45f)
+            "MUSIC" -> ambientPlayer.startBuiltIn(MeditationSound.INSTRUMENTAL, 0.55f)
+            else -> ambientPlayer.stop()
+        }
+    }
 
     val todayKey = remember { TimeUtils.todayDateKey() }
     val todayMinutes = remember(sessions, todayKey) {
         sessions.filter { TimeUtils.formatDateKey(it.completedAtMillis) == todayKey }.sumOf { it.durationMinutes }
     }
     val totalMinutes = remember(sessions) { sessions.sumOf { it.durationMinutes } }
+    val targetProgress = (todayMinutes.toFloat() / dailyTargetMinutes.coerceAtLeast(10)).coerceIn(0f, 1f)
     val totalSec = focusState.selectedMinutes * 60f
     val rawProgress = if (totalSec <= 0f) 0f else focusState.remainingSeconds / totalSec
     val progress by animateFloatAsState(
@@ -475,17 +504,107 @@ fun FocusModeScreen(
         label = "bScale"
     )
 
+    if (distractionFree) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(activeTheme.gradient))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Text("FOCUS ROOM", style = MaterialTheme.typography.labelLarge, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.85f))
+                Text(
+                    TimeUtils.formatDurationHms(focusState.remainingSeconds),
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 62.sp,
+                    color = Color.White
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = onToggle,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = activeTheme.swatch),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.height(54.dp)
+                    ) {
+                        Icon(if (focusState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (focusState.isRunning) "Pause" else "Resume", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { distractionFree = false },
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f))
+                    ) {
+                        Icon(Icons.Rounded.FullscreenExit, contentDescription = "Exit full screen", tint = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Exit", color = Color.White)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
-            title = "Focus Sanctuary",
-            subtitle = "$todayMinutes min today • $totalMinutes min total",
-            onBack = onBack
+            title = "Focus Room",
+            subtitle = "$todayMinutes / $dailyTargetMinutes min daily goal",
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { distractionFree = true }) {
+                    Icon(Icons.Rounded.Fullscreen, contentDescription = "Distraction-free mode", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Daily Focus Goal Ring
+            item {
+                StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { showTargetDialog = true }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        AnimatedProgressRing(
+                            progress = targetProgress,
+                            size = 58.dp,
+                            strokeWidth = 6.dp,
+                            activeColor = activeTheme.swatch
+                        ) {
+                            Text("${(targetProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Daily Focus Target", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("$todayMinutes of $dailyTargetMinutes min completed • Tap to edit", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            // Ambient Audio Bar
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    listOf("OFF" to "Quiet", "RAIN" to "Rain", "WATERFALL" to "White Noise", "FOREST" to "Nature", "MUSIC" to "Study Music").forEach { (k, label) ->
+                        FilterChip(
+                            selected = selectedAmbient == k,
+                            onClick = { selectAmbient(k) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
             // Relaxing Theme Selector
             item {
                 Row(
@@ -713,6 +832,32 @@ fun FocusModeScreen(
                 }) { Text("Apply") }
             },
             dismissButton = { TextButton(onClick = { showCustomFocusDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showTargetDialog) {
+        var goalInput by remember { mutableStateOf(dailyTargetMinutes.toString()) }
+        AlertDialog(
+            onDismissRequest = { showTargetDialog = false },
+            title = { Text("Daily Focus Target") },
+            text = {
+                OutlinedTextField(
+                    value = goalInput,
+                    onValueChange = { goalInput = it.filter { c -> c.isDigit() } },
+                    label = { Text("Target minutes per day") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val m = goalInput.toIntOrNull()?.coerceIn(10, 480) ?: 60
+                    onSetDailyTarget(m)
+                    showTargetDialog = false
+                }) { Text("Save Goal") }
+            },
+            dismissButton = { TextButton(onClick = { showTargetDialog = false }) { Text("Cancel") } }
         )
     }
 }

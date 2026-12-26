@@ -84,6 +84,7 @@ import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningSoft
+import com.example.ui.theme.LocalRrThemeConfig
 import com.example.ui.theme.taskFlowHeroGradient
 
 @Composable
@@ -91,13 +92,13 @@ fun TaskFlowBrandMark(sizeDp: Int = 40, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.size(sizeDp.dp),
         shape = RoundedCornerShape((sizeDp * 0.28f).dp),
-        shadowElevation = 4.dp,
+        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
         color = MaterialTheme.colorScheme.primary
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_taskflow_mark),
-            contentDescription = "TaskFlow logo",
+            painter = painterResource(id = R.drawable.ic_rr_logo),
+            contentDescription = "RR REMINDER logo",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -281,15 +282,6 @@ fun TaskFlowBottomBar(
                     modifier = Modifier.weight(1f)
                 )
                 BottomNavTab(
-                    label = "Apps",
-                    selected = currentRoute == TaskFlowRoutes.APPS,
-                    activeIcon = Icons.Rounded.GridView,
-                    inactiveIcon = Icons.Outlined.GridView,
-                    tag = "nav_apps",
-                    onClick = { onNavigate(TaskFlowRoutes.APPS) },
-                    modifier = Modifier.weight(1f)
-                )
-                BottomNavTab(
                     label = "Calendar",
                     selected = currentRoute == TaskFlowRoutes.CALENDAR,
                     activeIcon = Icons.Rounded.CalendarMonth,
@@ -453,14 +445,41 @@ fun StyledCard(
     elevation: Dp = 2.dp,
     content: @Composable () -> Unit
 ) {
+    val cfg = LocalRrThemeConfig.current
+    val effectiveContainer = when (cfg.cardStyle.uppercase()) {
+        "GLASS" -> containerColor.copy(
+            alpha = when {
+                cfg.hasImageBackground && cfg.isDark -> 0.68f
+                cfg.hasImageBackground -> 0.74f
+                cfg.isDark -> 0.76f
+                else -> 0.86f
+            }
+        )
+        "FLAT" -> containerColor.copy(
+            alpha = if (cfg.hasImageBackground) (if (cfg.isDark) 0.88f else 0.92f) else 1f
+        )
+        else -> containerColor.copy(
+            alpha = if (cfg.hasImageBackground) (if (cfg.isDark) 0.84f else 0.90f) else 1f
+        )
+    }
+    val effectiveBorder = when (cfg.cardStyle.uppercase()) {
+        "GLASS" -> BorderStroke(1.2.dp, if (cfg.isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+        "FLAT" -> BorderStroke(1.dp, borderColor.copy(alpha = 0.65f))
+        else -> BorderStroke(1.dp, borderColor)
+    }
+    val effectiveElevation = when (cfg.cardStyle.uppercase()) {
+        "FLAT" -> 0.dp
+        "GLASS" -> 4.dp
+        else -> elevation
+    }
     val cardModifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     Surface(
         modifier = cardModifier,
         shape = RoundedCornerShape(22.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        color = effectiveContainer,
+        border = effectiveBorder,
         tonalElevation = 0.dp,
-        shadowElevation = elevation
+        shadowElevation = effectiveElevation
     ) {
         content()
     }

@@ -63,6 +63,7 @@ class TaskFlowActionReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
+                com.example.widgets.RrWidgetUpdater.refreshAll(context)
                 pendingResult.finish()
             }
         }

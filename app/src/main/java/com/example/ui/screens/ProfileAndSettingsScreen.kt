@@ -31,8 +31,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -126,7 +127,9 @@ fun ProfileAndSettingsScreen(
     onSetLanguage: (String) -> Unit,
     onSetPrivacyHide: (Boolean) -> Unit,
     onExportJson: suspend () -> String,
-    onRestoreJson: suspend (String) -> Int
+    onRestoreJson: suspend (String) -> Int,
+    onSetUse24HourClock: (Boolean) -> Unit = {},
+    onSetHeyReminderEnabled: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -134,7 +137,7 @@ fun ProfileAndSettingsScreen(
     val localAvatar = remember(context, avatarVersion) {
         localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
     }
-    val effectiveName = prefs.userName.ifBlank { "TaskFlow User" }
+    val effectiveName = prefs.userName.ifBlank { "RR User" }
     val totalItems = (totalCompleted + totalPending).coerceAtLeast(0)
     val completionPct = if (totalItems > 0) (totalCompleted * 100) / totalItems else 0
 
@@ -175,7 +178,7 @@ fun ProfileAndSettingsScreen(
                 try {
                     val json = onExportJson()
                     context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                    Toast.makeText(context, "TaskFlow backup exported!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "RR REMINDER backup exported!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(context, "Backup failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
@@ -222,7 +225,7 @@ fun ProfileAndSettingsScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Personalise your TaskFlow experience",
+                        text = "Personalise RR REMINDER",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -362,10 +365,19 @@ fun ProfileAndSettingsScreen(
             }
         }
 
-        // Bright Pastel App Designs
+        // RR REMINDER Theme Studio
         item {
-            SettingsCategoryLabel("App Design")
+            SettingsCategoryLabel("Appearance & Theme Studio")
             Spacer(Modifier.height(8.dp))
+            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsNavRow(
+                    title = "Theme Studio",
+                    subtitle = "Blue & Purple, Light, Dark, Black & Blue, accents & My Day",
+                    icon = Icons.Rounded.Palette,
+                    accent = VioletAccent
+                ) { onNavigate(TaskFlowRoutes.THEME_STUDIO) }
+            }
+            Spacer(Modifier.height(10.dp))
             val activeDesign = normalizeTaskFlowDesign(prefs.themeMode)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -373,22 +385,22 @@ fun ProfileAndSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ThemePreviewCard(
-                        title = "Sky Blue",
-                        selected = activeDesign == "SKY",
-                        icon = Icons.Rounded.LightMode,
-                        swatchBg = Color(0xFFE0F2FE),
-                        swatchBar = Color(0xFF2B7CE9),
-                        onClick = { onSetThemeMode("SKY") },
-                        modifier = Modifier.weight(1f).testTag("theme_sky_card")
+                        title = "Blue & Purple",
+                        selected = activeDesign == "BLUE_PURPLE",
+                        icon = Icons.Rounded.Palette,
+                        swatchBg = Color(0xFFEDE9FE),
+                        swatchBar = Color(0xFF4F46E5),
+                        onClick = { onSetThemeMode("BLUE_PURPLE") },
+                        modifier = Modifier.weight(1f).testTag("theme_blue_purple_card")
                     )
                     ThemePreviewCard(
-                        title = "Pink Blossom",
-                        selected = activeDesign == "BLOSSOM",
-                        icon = Icons.Rounded.Spa,
-                        swatchBg = Color(0xFFFCE7F3),
-                        swatchBar = BlossomPink,
-                        onClick = { onSetThemeMode("BLOSSOM") },
-                        modifier = Modifier.weight(1f).testTag("theme_blossom_card")
+                        title = "Light",
+                        selected = activeDesign == "LIGHT",
+                        icon = Icons.Rounded.LightMode,
+                        swatchBg = Color(0xFFF1F5F9),
+                        swatchBar = Color(0xFF2563EB),
+                        onClick = { onSetThemeMode("LIGHT") },
+                        modifier = Modifier.weight(1f).testTag("theme_light_card")
                     )
                 }
                 Row(
@@ -396,22 +408,22 @@ fun ProfileAndSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ThemePreviewCard(
-                        title = "Mint Green",
-                        selected = activeDesign == "MINT",
-                        icon = Icons.Rounded.Spa,
-                        swatchBg = Color(0xFFD1FAE5),
-                        swatchBar = MintGreen,
-                        onClick = { onSetThemeMode("MINT") },
-                        modifier = Modifier.weight(1f).testTag("theme_mint_card")
+                        title = "Dark",
+                        selected = activeDesign == "DARK",
+                        icon = Icons.Rounded.DarkMode,
+                        swatchBg = Color(0xFF1E293B),
+                        swatchBar = Color(0xFF7C3AED),
+                        onClick = { onSetThemeMode("DARK") },
+                        modifier = Modifier.weight(1f).testTag("theme_dark_card")
                     )
                     ThemePreviewCard(
-                        title = "Rainbow Pastel",
-                        selected = activeDesign == "PASTEL",
-                        icon = Icons.Rounded.Palette,
-                        swatchBg = Color(0xFFEDE9FE),
-                        swatchBar = LavenderAccent,
-                        onClick = { onSetThemeMode("PASTEL") },
-                        modifier = Modifier.weight(1f).testTag("theme_pastel_card")
+                        title = "Black & Blue",
+                        selected = activeDesign == "BLACK_BLUE",
+                        icon = Icons.Rounded.DarkMode,
+                        swatchBg = Color(0xFF0A193D),
+                        swatchBar = Color(0xFF3B82F6),
+                        onClick = { onSetThemeMode("BLACK_BLUE") },
+                        modifier = Modifier.weight(1f).testTag("theme_black_blue_card")
                     )
                 }
             }
@@ -438,32 +450,43 @@ fun ProfileAndSettingsScreen(
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     SettingsNavRow(
-                        title = "Productivity Reports",
-                        subtitle = "Charts, streaks & completion stats",
-                        icon = Icons.Rounded.BarChart,
-                        accent = IndigoAccent
-                    ) { onNavigate(TaskFlowRoutes.REPORTS) }
-                    SettingsDivider()
-                    SettingsNavRow(
-                        title = "Meditation",
-                        subtitle = "Calming sounds & custom audio files",
+                        title = "Meditation Sanctuary",
+                        subtitle = "8-track sound mixer, breathing & timer",
                         icon = Icons.Rounded.Spa,
                         accent = BlossomPink
                     ) { onNavigate(TaskFlowRoutes.MEDITATION) }
                     SettingsDivider()
                     SettingsNavRow(
-                        title = "All Apps",
-                        subtitle = "Open every TaskFlow feature",
+                        title = "All Apps & Features",
+                        subtitle = "Open every RR REMINDER tool",
                         icon = Icons.Rounded.GridView,
                         accent = VioletAccent
                     ) { onNavigate(TaskFlowRoutes.TOOLS_HUB) }
                     SettingsDivider()
                     SettingsNavRow(
-                        title = "Reminders & History",
-                        subtitle = "Manage upcoming & past alerts",
+                        title = "Reminders",
+                        subtitle = "Manage upcoming & recurring alerts",
                         icon = Icons.Rounded.NotificationsActive,
                         accent = WarningAmber
                     ) { onNavigate(TaskFlowRoutes.REMINDERS) }
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "24-Hour Clock",
+                        subtitle = "Use 24-hour format across app & widgets",
+                        icon = Icons.Rounded.Schedule,
+                        accent = IndigoAccent,
+                        checked = prefs.use24HourClock,
+                        onChange = onSetUse24HourClock
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "\"Hey Reminder\" Wake Phrase",
+                        subtitle = "Recognize wake phrase in RR AI voice commands",
+                        icon = Icons.Rounded.AutoAwesome,
+                        accent = ElectricBlue,
+                        checked = prefs.heyReminderEnabled,
+                        onChange = onSetHeyReminderEnabled
+                    )
                 }
             }
         }
@@ -526,10 +549,10 @@ fun ProfileAndSettingsScreen(
                     SettingsDivider()
                     SettingsNavRow(
                         title = "Backup Data (JSON)",
-                        subtitle = "Export all TaskFlow records",
+                        subtitle = "Export all RR REMINDER records",
                         icon = Icons.Rounded.CloudUpload,
                         accent = TealAccent
-                    ) { exportLauncher.launch("taskflow_backup.json") }
+                    ) { exportLauncher.launch("rr_reminder_backup.json") }
                     SettingsDivider()
                     SettingsNavRow(
                         title = "Restore Data",
@@ -547,8 +570,8 @@ fun ProfileAndSettingsScreen(
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
-                    title = "About TaskFlow",
-                    subtitle = "Version 1.0 • Plan. Organise. Achieve.",
+                    title = "About RR REMINDER",
+                    subtitle = "Version 2.0 • Your Smart Life Assistant",
                     icon = Icons.Rounded.Info,
                     accent = RoyalBlue
                 ) { showAboutDialog = true }
@@ -693,10 +716,10 @@ fun ProfileAndSettingsScreen(
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
             icon = { TaskFlowBrandMark(sizeDp = 52) },
-            title = { Text("TaskFlow", fontWeight = FontWeight.Bold) },
+            title = { Text("RR REMINDER", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Plan. Organise. Achieve.\n\nVersion 1.0.0\nAll-in-one bright pastel productivity suite with live time, weather, alarms with custom audio, meditation sound sanctuary, calendar, world clock, timer, stopwatch, focus mode, habits, notes, reports, and AI assistant.",
+                    "Your Smart Life Assistant\n\nVersion 2.0.0\nAll-in-one smart productivity & wellness suite with customizable My Day, Theme Studio, Smart Wake-up Alarms, 8-track Meditation Sound Mixer, GPS Weather with Alerts, Reminders, Tasks, Calendar, Notes with PIN Lock & Smart Summary, World Clock, Timer, Stopwatch, Habit Tracker, Focus Room, Search, Home Screen Widgets, and RR AI assistant.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

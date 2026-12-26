@@ -61,12 +61,23 @@ class AiAssistantViewModel(
         }
     }
 
-    fun sendCommand(text: String, onStartTimerRequested: () -> Unit = {}) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
+    fun sendCommand(
+        text: String,
+        heyReminderEnabled: Boolean = true,
+        onStartTimerRequested: () -> Unit = {},
+        onStartMeditationRequested: () -> Unit = {},
+        onShowWeatherRequested: () -> Unit = {},
+        onShowHabitsRequested: () -> Unit = {}
+    ) {
+        val raw = text.trim()
+        if (raw.isEmpty()) return
+        val stripped = if (heyReminderEnabled) {
+            raw.replace(Regex("^(hey|hi|ok|okay)\\s+reminder[,\\s]*", RegexOption.IGNORE_CASE), "").trim()
+        } else raw
+        val trimmed = stripped.ifBlank { raw }
 
         viewModelScope.launch {
-            mainViewModel.repository.saveAiMessage(isUser = true, text = trimmed)
+            mainViewModel.repository.saveAiMessage(isUser = true, text = raw)
             _uiState.value = AiUiState.Thinking
 
             val activeReminders = mainViewModel.reminders.value.filter { !it.isCompleted }
@@ -101,19 +112,156 @@ class AiAssistantViewModel(
                     allNotes = allNotes,
                     todayEvents = todayEvents,
                     upcomingEvents = upcomingEvents,
-                    onStartTimerRequested = onStartTimerRequested
+                    onStartTimerRequested = onStartTimerRequested,
+                    onStartMeditationRequested = onStartMeditationRequested,
+                    onShowWeatherRequested = onShowWeatherRequested,
+                    onShowHabitsRequested = onShowHabitsRequested
                 )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI request timed out", e)
-                _uiState.value = AiUiState.Error("Request timed out. Please check your connection and try again.")
             } catch (e: CancellationException) {
-                throw e
+                if (e is TimeoutCancellationException) {
+                    Log.w(TAG, "AI timed out; falling back to local parser", e)
+                    _uiState.value = AiUiState.Idle
+                    val localCmd = parseOfflineCommand(trimmed, todayKey)
+                    handleParsedCommand(
+                        cmd = localCmd,
+                        activeReminders = activeReminders,
+                        activeTasks = activeTasks,
+                        allAlarms = allAlarms,
+                        allNotes = allNotes,
+                        todayEvents = todayEvents,
+                        upcomingEvents = upcomingEvents,
+                        onStartTimerRequested = onStartTimerRequested,
+                        onStartMeditationRequested = onStartMeditationRequested,
+                        onShowWeatherRequested = onShowWeatherRequested,
+                        onShowHabitsRequested = onShowHabitsRequested
+                    )
+                } else {
+                    throw e
+                }
             } catch (e: Exception) {
-                Log.e(TAG, "AI command failed", e)
-                val friendly = e.localizedMessage?.takeIf { it.isNotBlank() && it.length < 140 }
-                    ?: "Assistant could not reach the AI service. Please try again."
-                _uiState.value = AiUiState.Error(friendly)
+                Log.w(TAG, "Cloud AI unavailable; using offline RR AI parser", e)
+                _uiState.value = AiUiState.Idle
+                val localCmd = parseOfflineCommand(trimmed, todayKey)
+                handleParsedCommand(
+                    cmd = localCmd,
+                    activeReminders = activeReminders,
+                    activeTasks = activeTasks,
+                    allAlarms = allAlarms,
+                    allNotes = allNotes,
+                    todayEvents = todayEvents,
+                    upcomingEvents = upcomingEvents,
+                    onStartTimerRequested = onStartTimerRequested,
+                    onStartMeditationRequested = onStartMeditationRequested,
+                    onShowWeatherRequested = onShowWeatherRequested,
+                    onShowHabitsRequested = onShowHabitsRequested
+                )
             }
+        }
+    }
+
+    private fun parseOfflineCommand(input: String, todayKey: String): AiParsedCommand {
+        val lower = input.lowercase()
+        val timeRegex = Regex("\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b", RegexOption.IGNORE_CASE)
+        val tm = timeRegex.find(lower)
+        var hour = 9
+        var minute = 0
+        if (tm != null) {
+            var h = tm.groupValues[1].toIntOrNull() ?: 9
+            val m = tm.groupValues[2].toIntOrNull() ?: 0
+            val mer = tm.groupValues[3].lowercase()
+            if (mer == "pm" && h in 1..11) h += 12
+            if (mer == "am" && h == 12) h = 0
+            if (h in 0..23 && m in 0..59) {
+                hour = h; minute = m
+            }
+        }
+        val dateKey = if ("tomorrow" in lower) {
+            TimeUtils.formatDateKey(System.currentTimeMillis() + 24 * 60 * 60_000L)
+        } else todayKey
+
+        val recurrence = when {
+            "daily" in lower || "every day" in lower -> "DAILY"
+            "weekly" in lower || "every week" in lower -> "WEEKLY"
+            "monthly" in lower || "every month" in lower -> "MONTHLY"
+            else -> "NONE"
+        }
+
+        fun base(
+            actionType: String,
+            title: String = input.take(40),
+            desc: String = "",
+            duration: Int = 20,
+            target: String = "",
+            confirm: Boolean = false,
+            reply: String = "Done!"
+        ) = AiParsedCommand(
+            actionType = actionType,
+            title = title.trim().ifBlank { "Item" },
+            description = desc,
+            dateKey = dateKey,
+            hour = hour,
+            minute = minute,
+            durationMinutes = duration,
+            priority = if ("urgent" in lower || "important" in lower || "high" in lower) "HIGH" else "MEDIUM",
+            recurrence = recurrence,
+            category = when {
+                "study" in lower || "exam" in lower -> "Study"
+                "work" in lower || "meeting" in lower -> "Work"
+                "shop" in lower || "buy" in lower || "grocery" in lower -> "Shopping"
+                "health" in lower || "gym" in lower || "water" in lower || "medicine" in lower -> "Health"
+                else -> "Personal"
+            },
+            targetQuery = target,
+            requiresConfirmation = confirm,
+            replyText = reply
+        )
+
+        return when {
+            "meditat" in lower || "breath" in lower || "relax" in lower || "calm" in lower ->
+                base("START_MEDITATION", "Meditation", reply = "Opening Meditation Sanctuary for you.")
+            "weather" in lower || "forecast" in lower || "temperature" in lower || "rain" in lower ->
+                base("SHOW_WEATHER", "Weather", reply = "Opening live Weather forecast.")
+            "habit" in lower || "streak" in lower ->
+                base("SHOW_HABITS", "Habits", reply = "Opening your Habit Tracker.")
+            "pause timer" in lower || "stop timer" in lower ->
+                base("PAUSE_TIMER", reply = "Pausing your timer.")
+            "reset timer" in lower ->
+                base("RESET_TIMER", reply = "Resetting your timer.")
+            "timer" in lower -> {
+                val mins = Regex("(\\d+)\\s*(min|minute|m\\b)", RegexOption.IGNORE_CASE)
+                    .find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 20
+                base("START_TIMER", "Timer", duration = mins.coerceIn(1, 240), reply = "Starting a $mins-minute timer.")
+            }
+            ("show" in lower || "list" in lower || "my" in lower) && "alarm" in lower ->
+                base("SHOW_ALARMS", reply = "Here are your alarms.")
+            ("show" in lower || "list" in lower || "my" in lower) && "reminder" in lower ->
+                base("SHOW_REMINDERS", reply = "Here are your upcoming reminders.")
+            ("show" in lower || "list" in lower || "my" in lower) && "task" in lower ->
+                base("SHOW_TASKS", reply = "Here are your pending tasks.")
+            "schedule" in lower || "today" in lower && ("plan" in lower || "agenda" in lower || "event" in lower) ->
+                base("SHOW_SCHEDULE", reply = "Here is your schedule.")
+            "read" in lower && "note" in lower ->
+                base("READ_NOTE", target = lower.substringAfter("note", "").trim(), reply = "Reading your note.")
+            "alarm" in lower || "wake me" in lower -> {
+                val label = input.replace(Regex("(set|an|create|alarm|for|at|wake me up|\\d{1,2}(:\\d{2})?\\s*(am|pm)?)", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Alarm" }
+                base("CREATE_ALARM", title = label, reply = "Alarm set for ${TimeUtils.formatTime12h(hour, minute)} ($label).")
+            }
+            "remind" in lower -> {
+                val title = input.replace(Regex("(remind me to|remind me|tomorrow|today|daily|weekly|monthly|at\\s+\\d{1,2}(:\\d{2})?\\s*(am|pm)?)", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Reminder" }
+                base("CREATE_REMINDER", title = title, reply = "Reminder created: $title at ${TimeUtils.formatTime12h(hour, minute)}.")
+            }
+            "task" in lower || "to-do" in lower || "todo" in lower -> {
+                val title = input.replace(Regex("(create|add|new|a|task|todo|to-do)", RegexOption.IGNORE_CASE), "").trim().ifBlank { "New Task" }
+                base("CREATE_TASK", title = title, reply = "Added task: $title.")
+            }
+            "note" in lower -> {
+                val body = input.replace(Regex("(take|write|create|add|a|note|about|:)", RegexOption.IGNORE_CASE), "").trim().ifBlank { input }
+                base("CREATE_NOTE", title = body.take(36), desc = body, reply = "Saved note: ${body.take(36)}.")
+            }
+            else -> base(
+                "ANSWER",
+                reply = "RR AI (Offline Mode) can help right now! Try: \"Remind me to study at 5 PM\", \"Set alarm for 6 AM\", \"Start a 15-minute timer\", \"Add task buy groceries\", \"Start meditation\", or \"Check weather\"."
+            )
         }
     }
 
@@ -130,7 +278,10 @@ class AiAssistantViewModel(
         allNotes: List<NoteEntity>,
         todayEvents: List<CalendarEventEntity>,
         upcomingEvents: List<CalendarEventEntity>,
-        onStartTimerRequested: () -> Unit
+        onStartTimerRequested: () -> Unit,
+        onStartMeditationRequested: () -> Unit = {},
+        onShowWeatherRequested: () -> Unit = {},
+        onShowHabitsRequested: () -> Unit = {}
     ) {
         when (cmd.actionType) {
             "CREATE_REMINDER" -> {
@@ -358,6 +509,18 @@ class AiAssistantViewModel(
                     reply("I couldn't find a matching task for \"${cmd.targetQuery}\".")
                 }
             }
+            "START_MEDITATION" -> {
+                reply(cmd.replyText.ifBlank { "Opening Meditation Sanctuary." }, "Launching Meditation")
+                onStartMeditationRequested()
+            }
+            "SHOW_WEATHER" -> {
+                reply(cmd.replyText.ifBlank { "Opening Weather." }, "Launching Weather")
+                onShowWeatherRequested()
+            }
+            "SHOW_HABITS" -> {
+                reply(cmd.replyText.ifBlank { "Opening Habit Tracker." }, "Launching Habits")
+                onShowHabitsRequested()
+            }
             else -> {
                 reply(cmd.replyText)
             }
@@ -379,11 +542,11 @@ class AiAssistantViewModel(
         viewModelScope.launch {
             pending.matchedReminderId?.let {
                 mainViewModel.repository.deleteReminder(it)
-                reply("Done, I moved that reminder to Recently Deleted.", "Reminder deleted")
+                reply("Done, I deleted that reminder.", "Reminder deleted")
             }
             pending.matchedTaskId?.let {
                 mainViewModel.repository.deleteTask(it)
-                reply("Done, I moved that task to Recently Deleted.", "Task deleted")
+                reply("Done, I deleted that task.", "Task deleted")
             }
             pending.matchedAlarmId?.let {
                 mainViewModel.repository.deleteAlarm(it)

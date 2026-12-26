@@ -336,6 +336,59 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
         preferencesRepo.setAutoBackupEnabled(enabled)
         syncEngine.syncProfilePreferences(preferencesRepo.preferences.first())
     }
+    fun setAccentKey(key: String) = viewModelScope.launch { preferencesRepo.setAccentKey(key) }
+    fun setCardStyle(style: String) = viewModelScope.launch { preferencesRepo.setCardStyle(style) }
+    fun setBackgroundStyle(style: String) = viewModelScope.launch { preferencesRepo.setBackgroundStyle(style) }
+    fun setCustomBackgroundSelected(version: Long) = viewModelScope.launch {
+        preferencesRepo.setCustomBackgroundVersion(version)
+        preferencesRepo.setBackgroundStyle("GALLERY")
+    }
+    fun setBackgroundDimAlpha(alpha: Float) = viewModelScope.launch {
+        preferencesRepo.setBackgroundDimAlpha(alpha)
+    }
+    fun setIconStyle(style: String) = viewModelScope.launch { preferencesRepo.setIconStyle(style) }
+    fun setFontScale(scale: Float) = viewModelScope.launch { preferencesRepo.setFontScale(scale) }
+    fun setUse24HourClock(use24h: Boolean) = viewModelScope.launch {
+        preferencesRepo.setUse24HourClock(use24h)
+        com.example.widgets.RrWidgetUpdater.refreshAll(appContext)
+    }
+    fun setMyDaySectionsCsv(csv: String) = viewModelScope.launch { preferencesRepo.setMyDaySectionsCsv(csv) }
+    fun setDailyFocusTargetMinutes(minutes: Int) = viewModelScope.launch { preferencesRepo.setDailyFocusTargetMinutes(minutes) }
+    fun setSmartWakeAlarm(alarmId: Int, enabled: Boolean) = viewModelScope.launch {
+        preferencesRepo.setSmartWakeAlarm(alarmId, enabled)
+    }
+    fun toggleFavoriteWorldClock(clockId: Int) = viewModelScope.launch {
+        preferencesRepo.toggleFavoriteWorldClock(clockId)
+    }
+    fun toggleMeditationFavorite(soundKey: String) = viewModelScope.launch {
+        preferencesRepo.toggleMeditationFavorite(soundKey)
+    }
+    fun setMeditationMixesJson(json: String) = viewModelScope.launch {
+        preferencesRepo.setMeditationMixesJson(json)
+    }
+    fun setMeditationHistoryJson(json: String) = viewModelScope.launch {
+        preferencesRepo.setMeditationHistoryJson(json)
+    }
+    fun setPrivateNotePin(pin: String) = viewModelScope.launch {
+        preferencesRepo.setPrivateNotePin(pin)
+    }
+    fun toggleLockedNote(noteId: Int) = viewModelScope.launch {
+        preferencesRepo.toggleLockedNote(noteId)
+    }
+    fun setReminderMetaJson(json: String) = viewModelScope.launch {
+        preferencesRepo.setReminderMetaJson(json)
+    }
+    fun setHeyReminderEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepo.setHeyReminderEnabled(enabled)
+    }
+    fun saveAlarmWithSmartWake(item: AlarmEntity, smartWake: Boolean) = viewModelScope.launch {
+        val savedId = repository.saveAlarm(item)
+        preferencesRepo.setSmartWakeAlarm(savedId, smartWake)
+        com.example.widgets.RrWidgetUpdater.refreshAll(appContext)
+    }
+    fun refreshWidgets() {
+        com.example.widgets.RrWidgetUpdater.refreshAll(appContext)
+    }
 
     // --- Cloud Recovery & Backup Actions ---
     suspend fun pullCloudNow(): Result<Int> = syncEngine.pullCloudNow()

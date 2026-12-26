@@ -25,6 +25,9 @@ object CustomRingtoneHelper {
     @Volatile
     private var activeRingtone: Ringtone? = null
 
+    @Volatile
+    private var rampActive = false
+
     fun encodeCustomUri(uri: Uri): String = "$URI_PREFIX$uri"
 
     fun encodeCustomFile(file: File): String = "$FILE_PREFIX${file.absolutePath}"
@@ -132,6 +135,7 @@ object CustomRingtoneHelper {
                 if (uri != null) resolveDisplayName(context, uri) else "Custom Audio"
             }
             soundKey.equals("default", true) -> "Default"
+            soundKey.equals("gentle_dawn", true) -> "Gentle Dawn"
             soundKey.equals("chime", true) -> "Soft Chime"
             soundKey.equals("bell", true) -> "Alarm Bell"
             soundKey.equals("ring", true) -> "Classic Ring"
@@ -155,7 +159,13 @@ object CustomRingtoneHelper {
             ?: Uri.EMPTY
     }
 
-    fun playAlertSound(context: Context, soundKey: String, isAlarm: Boolean, loop: Boolean = false) {
+    fun playAlertSound(
+        context: Context,
+        soundKey: String,
+        isAlarm: Boolean,
+        loop: Boolean = false,
+        rampVolume: Boolean = false
+    ) {
         stopSound()
         val appCtx = context.applicationContext
         val usage = if (isAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION_EVENT
@@ -180,6 +190,8 @@ object CustomRingtoneHelper {
                         throw IllegalStateException("Empty custom audio source")
                     }
                     isLooping = loop
+                    val startVol = if (rampVolume) 0.12f else 1.0f
+                    setVolume(startVol, startVol)
                     setOnCompletionListener { player ->
                         if (!loop) {
                             try { player.release() } catch (_: Exception) {}
@@ -189,13 +201,14 @@ object CustomRingtoneHelper {
                     setOnErrorListener { player, _, _ ->
                         try { player.release() } catch (_: Exception) {}
                         if (activeMediaPlayer === player) activeMediaPlayer = null
-                        playFallbackRingtone(appCtx, isAlarm, attrs, loop = loop)
+                        playFallbackRingtone(appCtx, isAlarm, attrs, loop = loop, rampVolume = rampVolume)
                         true
                     }
                     prepare()
                     start()
                 }
                 activeMediaPlayer = mp
+                if (rampVolume) startVolumeRamp(mp)
                 return
             } catch (e: Exception) {
                 Log.w(TAG, "Custom audio failed, falling back to system tone: ${e.message}")
@@ -203,7 +216,30 @@ object CustomRingtoneHelper {
         }
 
         val builtInUri = uriForSoundKey(appCtx, soundKey).takeIf { !isCustomUri(soundKey) }
-        playFallbackRingtone(appCtx, isAlarm, attrs, customBuiltInUri = builtInUri, loop = loop)
+        playFallbackRingtone(appCtx, isAlarm, attrs, customBuiltInUri = builtInUri, loop = loop, rampVolume = rampVolume)
+    }
+
+    private fun startVolumeRamp(player: MediaPlayer) {
+        rampActive = true
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var step = 0
+        val totalSteps = 25 // ~25 seconds from 12% to 100%
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!rampActive || activeMediaPlayer !== player) return
+                step++
+                val v = (0.12f + 0.88f * (step.toFloat() / totalSteps)).coerceIn(0.12f, 1.0f)
+                try {
+                    player.setVolume(v, v)
+                } catch (_: Exception) {
+                    return
+                }
+                if (step < totalSteps) {
+                    handler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        handler.postDelayed(runnable, 1000L)
     }
 
     private fun playFallbackRingtone(
@@ -211,7 +247,8 @@ object CustomRingtoneHelper {
         isAlarm: Boolean,
         attrs: AudioAttributes,
         customBuiltInUri: Uri? = null,
-        loop: Boolean = false
+        loop: Boolean = false,
+        rampVolume: Boolean = false
     ) {
         try {
             val fallbackUri = customBuiltInUri?.takeIf { it != Uri.EMPTY }
@@ -225,19 +262,40 @@ object CustomRingtoneHelper {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 rt.audioAttributes = attrs
                 rt.isLooping = loop
+                if (rampVolume) rt.volume = 0.16f
             }
             rt.play()
             activeRingtone = rt
+            if (rampVolume && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                rampActive = true
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                var step = 0
+                val totalSteps = 22
+                val runnable = object : Runnable {
+                    override fun run() {
+                        if (!rampActive || activeRingtone !== rt) return
+                        step++
+                        try {
+                            rt.volume = (0.16f + 0.84f * (step.toFloat() / totalSteps)).coerceIn(0.16f, 1.0f)
+                        } catch (_: Exception) {
+                            return
+                        }
+                        if (step < totalSteps) handler.postDelayed(this, 1000L)
+                    }
+                }
+                handler.postDelayed(runnable, 1000L)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Fallback ringtone failed: ${e.message}")
         }
     }
 
     fun playPreview(context: Context, soundKey: String, isAlarm: Boolean) {
-        playAlertSound(context, soundKey, isAlarm = isAlarm, loop = false)
+        playAlertSound(context, soundKey, isAlarm = isAlarm, loop = false, rampVolume = false)
     }
 
     fun stopSound() {
+        rampActive = false
         try {
             activeMediaPlayer?.let {
                 if (it.isPlaying) it.stop()

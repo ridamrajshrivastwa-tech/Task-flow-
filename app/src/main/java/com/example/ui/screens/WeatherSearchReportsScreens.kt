@@ -1,9 +1,18 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,24 +39,25 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocationCity
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,39 +82,36 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.data.local.CalendarEventEntity
-import com.example.data.local.FocusSessionEntity
-import com.example.data.local.HabitEntity
-import com.example.data.local.HabitLogEntity
 import com.example.data.local.NoteEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.weather.IndianCities
 import com.example.ui.components.AccentBadge
-import com.example.ui.components.AnimatedProgressRing
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
 import com.example.ui.components.weatherIconForCode
 import com.example.ui.navigation.TaskFlowRoutes
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.IndigoAccent
-import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.VioletAccent
 import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.taskFlowHeroGradient
 import com.example.util.TimeUtils
 import com.example.viewmodel.WeatherUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private fun weatherGradientFor(code: Int, isDay: Boolean): List<Color> {
     if (!isDay) return listOf(Color(0xFF7C8AF2), Color(0xFFA78BFA), Color(0xFF7DD3FC))
@@ -117,6 +125,37 @@ private fun weatherGradientFor(code: Int, isDay: Boolean): List<Color> {
     }
 }
 
+@SuppressLint("MissingPermission")
+private suspend fun resolveDeviceLocation(context: Context): Triple<Double, Double, Pair<String, String>>? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@withContext null
+            val providers = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            )
+            var best: Location? = null
+            for (p in providers) {
+                val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+                if (best == null || loc.time > best.time) best = loc
+            }
+            val location = best ?: return@withContext null
+            var cityLabel = "Current Location"
+            var stateLabel = "GPS"
+            runCatching {
+                @Suppress("DEPRECATION")
+                val addresses = Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)
+                val first = addresses?.firstOrNull()
+                if (first != null) {
+                    cityLabel = first.locality ?: first.subAdminArea ?: first.adminArea ?: "Current Location"
+                    stateLabel = first.adminArea ?: first.countryName ?: "GPS"
+                }
+            }
+            Triple(location.latitude, location.longitude, cityLabel to stateLabel)
+        }.getOrNull()
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeatherScreen(
@@ -124,15 +163,56 @@ fun WeatherScreen(
     weatherState: WeatherUiState,
     onSelectCity: (String) -> Unit,
     onRefresh: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onUseCurrentLocation: (Double, Double, String, String) -> Unit = { _, _, _, _ -> }
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showCityPicker by remember { mutableStateOf(false) }
+    var locating by remember { mutableStateOf(false) }
     val currentCity = remember(selectedCity) { IndianCities.findByName(selectedCity) }
+
+    fun fetchCurrentGps() {
+        locating = true
+        scope.launch {
+            val result = resolveDeviceLocation(context)
+            locating = false
+            if (result != null) {
+                onUseCurrentLocation(result.first, result.second, result.third.first, result.third.second)
+            } else {
+                Toast.makeText(context, "Could not detect GPS location yet. Please select a city.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchCurrentGps()
+        } else {
+            Toast.makeText(context, "Location permission denied. Choose a city manually.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun requestCurrentLocation() {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            fetchCurrentGps()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
-            title = "India Weather",
-            subtitle = "All 28 States & 8 UTs • Open-Meteo Live",
+            title = "Live Weather",
+            subtitle = "GPS + 28 States & 8 UTs • Open-Meteo",
             onBack = onBack,
             actions = {
                 Surface(
@@ -171,19 +251,39 @@ fun WeatherScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                OutlinedButton(
-                    onClick = { showCityPicker = true },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("weather_change_state_button"),
-                    shape = RoundedCornerShape(16.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.LocationCity, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${currentCity.name}, ${currentCity.state}  •  Change Location",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    OutlinedButton(
+                        onClick = { showCityPicker = true },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("weather_change_state_button"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Rounded.LocationCity, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = currentCity.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Button(
+                        onClick = ::requestCurrentLocation,
+                        enabled = !locating,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.height(48.dp).testTag("weather_use_gps_button")
+                    ) {
+                        if (locating) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        } else {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = "Use my location", modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Use My Location", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
@@ -222,6 +322,36 @@ fun WeatherScreen(
                     val weekMin = s.daily.minOfOrNull { it.minC } ?: 0
                     val weekMax = s.daily.maxOfOrNull { it.maxC } ?: (weekMin + 1)
                     val weekSpan = (weekMax - weekMin).coerceAtLeast(1).toFloat()
+                    val alertMessage = when {
+                        s.weatherCode >= 95 -> "Thunderstorm Alert: Lightning & heavy rain possible nearby. Stay indoors and plan travel carefully."
+                        s.weatherCode == 65 || s.weatherCode == 82 -> "Heavy Rain Alert: Intense rainfall expected today. Carry rain gear and allow extra travel time."
+                        s.tempC >= 39 -> "Heat Alert: Very high temperature (${s.tempC}°C). Stay hydrated and avoid midday sun."
+                        s.windKmh >= 40 -> "High Wind Alert: Strong gusts (${s.windKmh} km/h). Secure loose outdoor items."
+                        else -> null
+                    }
+
+                    if (alertMessage != null) {
+                        item {
+                            Surface(
+                                color = WarningAmber.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("weather_alert_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Warning, contentDescription = "Weather alert", tint = WarningAmber, modifier = Modifier.size(22.dp))
+                                    Column {
+                                        Text("Weather Advisory", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(alertMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     item {
                         GradientHeroCard(
@@ -599,7 +729,7 @@ fun SmartSearchScreen(
     val matchedEvents = if (typeFilter == "ALL" || typeFilter == "EVENTS") allEvents else emptyList()
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SubScreenTopBar(title = "Smart Search", subtitle = "Find anything across TaskFlow", onBack = onBack)
+        SubScreenTopBar(title = "Smart Search", subtitle = "Find anything across RR REMINDER", onBack = onBack)
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             OutlinedTextField(
                 value = query,
@@ -713,236 +843,6 @@ private fun SearchResultCard(
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-    }
-}
-
-@Composable
-fun ReportsScreen(
-    tasks: List<TaskEntity>,
-    reminders: List<ReminderEntity>,
-    habits: List<HabitEntity>,
-    habitLogs: List<HabitLogEntity>,
-    onBack: () -> Unit,
-    focusSessions: List<FocusSessionEntity> = emptyList()
-) {
-    val totalTasks = tasks.size
-    val completedTasks = tasks.count { it.isCompleted }
-    val pendingTasks = totalTasks - completedTasks
-    val totalReminders = reminders.size
-    val completedReminders = reminders.count { it.isCompleted }
-    val pendingReminders = totalReminders - completedReminders
-    val todayKey = remember { TimeUtils.todayDateKey() }
-    val totalFocusMinutes = remember(focusSessions) { focusSessions.sumOf { it.durationMinutes } }
-    val todayFocusMinutes = remember(focusSessions, todayKey) {
-        focusSessions.filter { TimeUtils.formatDateKey(it.completedAtMillis) == todayKey }.sumOf { it.durationMinutes }
-    }
-    val last7Keys = remember { TimeUtils.lastNDaysKeys(7) }
-    val last30Keys = remember { TimeUtils.lastNDaysKeys(30) }
-
-    val weeklyCounts = remember(tasks, reminders, last7Keys) {
-        last7Keys.map { dayKey ->
-            tasks.count { it.completedAtMillis != null && TimeUtils.formatDateKey(it.completedAtMillis) == dayKey } +
-                reminders.count { it.completedAtMillis != null && TimeUtils.formatDateKey(it.completedAtMillis) == dayKey }
-        }
-    }
-    val maxBar = (weeklyCounts.maxOrNull() ?: 1).coerceAtLeast(1)
-
-    val monthCompleted = tasks.count { it.completedAtMillis != null && TimeUtils.formatDateKey(it.completedAtMillis) in last30Keys } +
-        reminders.count { it.completedAtMillis != null && TimeUtils.formatDateKey(it.completedAtMillis) in last30Keys }
-    val monthlyGoalRatio = (tasks.size + reminders.size).let { total ->
-        if (total == 0) 0f else (completedTasks + completedReminders).toFloat() / total.toFloat()
-    }
-    val scorePercent = (monthlyGoalRatio * 100).toInt()
-    val tierLabel = when {
-        scorePercent >= 80 -> "Unstoppable"
-        scorePercent >= 50 -> "Momentum"
-        scorePercent >= 20 -> "Rising"
-        else -> "Getting Started"
-    }
-
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SubScreenTopBar(title = "Productivity Reports", subtitle = "Weekly insights & achievements", onBack = onBack)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Executive Score Hero Card
-            item {
-                GradientHeroCard(colors = taskFlowHeroGradient()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(22.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AnimatedProgressRing(
-                            progress = monthlyGoalRatio,
-                            size = 92.dp,
-                            strokeWidth = 10.dp,
-                            activeColor = Color.White,
-                            trackColor = Color.White.copy(alpha = 0.22f)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("$scorePercent%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text("Score", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
-                            }
-                        }
-                        Spacer(Modifier.width(18.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Surface(color = Color.White.copy(alpha = 0.18f), shape = CircleShape) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(tierLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text("Monthly Completion", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text("$monthCompleted completed in the last 30 days", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
-                        }
-                    }
-                }
-            }
-
-            item {
-                Text("Tasks Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiCard("Total", totalTasks.toString(), ElectricBlue, Modifier.weight(1f))
-                    KpiCard("Completed", completedTasks.toString(), SuccessEmerald, Modifier.weight(1f))
-                    KpiCard("Pending", pendingTasks.toString(), WarningAmber, Modifier.weight(1f))
-                }
-            }
-
-            item {
-                Text("Reminders Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiCard("Alerts", totalReminders.toString(), CyanAccent, Modifier.weight(1f))
-                    KpiCard("Done", completedReminders.toString(), SuccessEmerald, Modifier.weight(1f))
-                    KpiCard("Upcoming", pendingReminders.toString(), WarningAmber, Modifier.weight(1f))
-                }
-            }
-
-            item {
-                StyledCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(IndigoAccent.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.SelfImprovement, contentDescription = null, tint = IndigoAccent, modifier = Modifier.size(24.dp))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text("Focus Statistics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "${focusSessions.size} sessions • $todayFocusMinutes min today",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        AccentBadge("${totalFocusMinutes}m total", IndigoAccent)
-                    }
-                }
-            }
-
-            item {
-                StyledCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Text("Weekly Activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Completed tasks & reminders over the last 7 days", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(18.dp))
-                        val barBg = MaterialTheme.colorScheme.surfaceVariant
-                        Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
-                            val slotWidth = size.width / 7f
-                            val barWidth = slotWidth * 0.5f
-                            weeklyCounts.forEachIndexed { idx, value ->
-                                val x = idx * slotWidth + (slotWidth - barWidth) / 2f
-                                drawRoundRect(
-                                    color = barBg,
-                                    topLeft = Offset(x, 0f),
-                                    size = Size(barWidth, size.height),
-                                    cornerRadius = CornerRadius(14f, 14f)
-                                )
-                                val barH = if (value == 0) 12f else (value.toFloat() / maxBar.toFloat()) * size.height
-                                drawRoundRect(
-                                    brush = Brush.verticalGradient(listOf(SkyBlue, ElectricBlue, RoyalBlue)),
-                                    topLeft = Offset(x, size.height - barH),
-                                    size = Size(barWidth, barH),
-                                    cornerRadius = CornerRadius(14f, 14f)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                            last7Keys.forEachIndexed { idx, key ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(TimeUtils.formatDayLetter(key), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(weeklyCounts[idx].toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item { Text("Habit Progress (Last 30 Days)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            if (habits.isEmpty()) {
-                item {
-                    StyledCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "Create habits in the Habit Tracker to see progress bars here.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-            } else {
-                items(habits, key = { it.id }) { h ->
-                    val doneDays = habitLogs.count { it.habitId == h.id && it.completed && it.dateKey in last30Keys }
-                    val ratio = doneDays / 30f
-                    StyledCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(h.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                AccentBadge("$doneDays/30 days", SuccessEmerald)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            LinearProgressIndicator(
-                                progress = { ratio },
-                                color = SuccessEmerald,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp))
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KpiCard(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    StyledCard(modifier = modifier, borderColor = color.copy(alpha = 0.25f)) {
-        Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = color, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

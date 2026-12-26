@@ -36,27 +36,42 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FlutterDash
+import androidx.compose.material.icons.rounded.Forest
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,32 +97,175 @@ import com.example.R
 import com.example.audio.MeditationAudioPlayer
 import com.example.audio.MeditationSound
 import com.example.notifications.CustomRingtoneHelper
+import com.example.ui.components.AccentBadge
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
-import com.example.ui.theme.BlossomPink
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.MintGreen
+import com.example.ui.theme.BrandBlue
+import com.example.ui.theme.BrandCyan
+import com.example.ui.theme.BrandIndigo
+import com.example.ui.theme.BrandPurple
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.TealAccent
+import com.example.ui.theme.SuccessEmerald
+import com.example.util.TimeUtils
 import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+
+private data class SavedMix(
+    val id: String,
+    val name: String,
+    val volumes: Map<String, Float>
+)
+
+private data class MeditationHistoryEntry(
+    val id: String,
+    val title: String,
+    val durationMinutes: Int,
+    val completedAtMs: Long
+)
+
+private data class BreathPattern(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val phases: List<Pair<String, Int>>
+)
+
+private val BREATH_PATTERNS = listOf(
+    BreathPattern("478", "4-7-8 Relax", "Ideal before sleep", listOf("Inhale" to 4, "Hold" to 7, "Exhale" to 8)),
+    BreathPattern("box", "Box Breathing", "Focus & clarity", listOf("Inhale" to 4, "Hold" to 4, "Exhale" to 4, "Hold" to 4)),
+    BreathPattern("calm", "Calm Flow", "Everyday stress relief", listOf("Inhale" to 4, "Hold" to 4, "Exhale" to 6))
+)
+
+private fun parseMixes(json: String): List<SavedMix> = try {
+    val arr = JSONArray(json)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val volObj = obj.optJSONObject("volumes") ?: JSONObject()
+            val map = mutableMapOf<String, Float>()
+            volObj.keys().forEach { k -> map[k] = volObj.optDouble(k, 0.0).toFloat() }
+            add(SavedMix(obj.optString("id"), obj.optString("name", "My Mix"), map))
+        }
+    }
+} catch (_: Exception) {
+    emptyList()
+}
+
+private fun serializeMixes(list: List<SavedMix>): String {
+    val arr = JSONArray()
+    list.forEach { mix ->
+        val obj = JSONObject()
+        obj.put("id", mix.id)
+        obj.put("name", mix.name)
+        val vol = JSONObject()
+        mix.volumes.forEach { (k, v) -> if (v > 0.01f) vol.put(k, v.toDouble()) }
+        obj.put("volumes", vol)
+        arr.put(obj)
+    }
+    return arr.toString()
+}
+
+private fun parseHistory(json: String): List<MeditationHistoryEntry> = try {
+    val arr = JSONArray(json)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            add(
+                MeditationHistoryEntry(
+                    id = obj.optString("id"),
+                    title = obj.optString("title", "Meditation"),
+                    durationMinutes = obj.optInt("durationMinutes", 5),
+                    completedAtMs = obj.optLong("completedAtMs", System.currentTimeMillis())
+                )
+            )
+        }
+    }.sortedByDescending { it.completedAtMs }
+} catch (_: Exception) {
+    emptyList()
+}
+
+private fun serializeHistory(list: List<MeditationHistoryEntry>): String {
+    val arr = JSONArray()
+    list.take(40).forEach { entry ->
+        val obj = JSONObject()
+        obj.put("id", entry.id)
+        obj.put("title", entry.title)
+        obj.put("durationMinutes", entry.durationMinutes)
+        obj.put("completedAtMs", entry.completedAtMs)
+        arr.put(obj)
+    }
+    return arr.toString()
+}
 
 @Composable
 fun MeditationScreen(
+    favoritesCsv: String = "rain,ocean,instrumental",
+    savedMixesJson: String = "[]",
+    historyJson: String = "[]",
+    onToggleFavorite: (String) -> Unit = {},
+    onSaveMixesJson: (String) -> Unit = {},
+    onSaveHistoryJson: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val player = remember { MeditationAudioPlayer() }
 
-    var selectedSound by remember { mutableStateOf(MeditationSound.RAIN) }
-    var customSoundKey by remember { mutableStateOf<String?>(null) }
+    val favoriteSet = remember(favoritesCsv) {
+        favoritesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val savedMixes = remember(savedMixesJson) { parseMixes(savedMixesJson) }
+    val historyEntries = remember(historyJson) { parseHistory(historyJson) }
+
+    var activeTab by remember { mutableStateOf("MIXER") } // MIXER, SOUNDS, BREATHE, GUIDED, HISTORY
     var isPlaying by remember { mutableStateOf(false) }
-    var volume by remember { mutableFloatStateOf(0.7f) }
+    var masterVolume by remember { mutableFloatStateOf(0.8f) }
     var selectedMinutes by remember { mutableIntStateOf(10) } // 0 = continuous
     var remainingSeconds by remember { mutableIntStateOf(10 * 60) }
-    var breathPhaseIndex by remember { mutableIntStateOf(0) }
+    var customSoundKey by remember { mutableStateOf<String?>(null) }
+    var showSaveMixDialog by remember { mutableStateOf(false) }
+    var newMixName by remember { mutableStateOf("") }
+    var selectedBreath by remember { mutableStateOf(BREATH_PATTERNS.first()) }
+    var breathPhaseIdx by remember { mutableIntStateOf(0) }
+    var breathCountdown by remember { mutableIntStateOf(BREATH_PATTERNS.first().phases.first().second) }
+    var guidedStepIdx by remember { mutableIntStateOf(0) }
 
-    val breathLabels = remember { listOf("Inhale slowly", "Hold gently", "Exhale softly") }
+    val mixerLevels = remember {
+        mutableStateMapOf(
+            MeditationSound.RAIN.key to 0.5f,
+            MeditationSound.OCEAN.key to 0f,
+            MeditationSound.FOREST.key to 0f,
+            MeditationSound.BIRDS.key to 0.3f,
+            MeditationSound.WATERFALL.key to 0f,
+            MeditationSound.WIND.key to 0f,
+            MeditationSound.INSTRUMENTAL.key to 0.25f,
+            MeditationSound.GUIDED.key to 0f,
+            MeditationSound.CUSTOM.key to 0f
+        )
+    }
+
+    val soundCatalog = remember {
+        listOf(
+            Triple(MeditationSound.RAIN, Icons.Rounded.WaterDrop, BrandBlue),
+            Triple(MeditationSound.OCEAN, Icons.Rounded.Waves, BrandCyan),
+            Triple(MeditationSound.FOREST, Icons.Rounded.Forest, SuccessEmerald),
+            Triple(MeditationSound.BIRDS, Icons.Rounded.FlutterDash, Color(0xFF0EA5E9)),
+            Triple(MeditationSound.WATERFALL, Icons.Rounded.Water, Color(0xFF2563EB)),
+            Triple(MeditationSound.WIND, Icons.Rounded.Air, BrandIndigo),
+            Triple(MeditationSound.INSTRUMENTAL, Icons.Rounded.MusicNote, BrandPurple),
+            Triple(MeditationSound.GUIDED, Icons.Rounded.SelfImprovement, Color(0xFFEC4899))
+        )
+    }
+
+    val guidedSteps = remember {
+        listOf(
+            "Find a comfortable seat" to "Rest your shoulders down and soften your jaw. Close your eyes gently if comfortable.",
+            "Notice your natural breath" to "Feel the cool air entering your nostrils and the warm air leaving without forcing it.",
+            "Release tension" to "Relax your forehead, neck, hands, and feet. Let each exhale carry away hurry.",
+            "Anchor in calm awareness" to "Listen softly to the ambient soundscape. Whenever thoughts drift, kindly return to your breath.",
+            "Carry calm forward" to "Take one deep breath in, open your eyes slowly, and continue your day with clarity."
+        )
+    }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -119,128 +277,152 @@ fun MeditationScreen(
                 subDir = "meditation_audio"
             )
             customSoundKey = savedKey
-            selectedSound = MeditationSound.CUSTOM
+            mixerLevels[MeditationSound.CUSTOM.key] = 0.65f
+            player.setTrackVolume(MeditationSound.CUSTOM.key, 0.65f)
             if (isPlaying) {
-                player.startCustom(context, savedKey, volume) {
-                    isPlaying = false
-                    Toast.makeText(context, "Could not play selected audio file.", Toast.LENGTH_SHORT).show()
+                player.ensureCustomStarted(context, savedKey) {
+                    Toast.makeText(context, "Could not play that audio file.", Toast.LENGTH_SHORT).show()
                 }
             }
             Toast.makeText(context, "Loaded: ${CustomRingtoneHelper.labelFor(context, savedKey)}", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // Stop playback cleanly when leaving the screen
     DisposableEffect(Unit) {
-        onDispose {
-            player.stop()
-        }
+        onDispose { player.stop() }
     }
 
-    // Countdown timer & breathing guide ticker
-    LaunchedEffect(isPlaying, selectedMinutes) {
+    fun recordSession(label: String, mins: Int) {
+        val entry = MeditationHistoryEntry(
+            id = "m_${System.currentTimeMillis()}",
+            title = label,
+            durationMinutes = mins.coerceAtLeast(1),
+            completedAtMs = System.currentTimeMillis()
+        )
+        onSaveHistoryJson(serializeHistory(listOf(entry) + historyEntries))
+    }
+
+    LaunchedEffect(isPlaying, selectedMinutes, selectedBreath) {
         if (!isPlaying) return@LaunchedEffect
-        var tick = 0
+        var phaseElapsed = 0
+        var totalElapsed = 0
+        breathPhaseIdx = 0
+        breathCountdown = selectedBreath.phases.first().second
         while (isPlaying) {
             delay(1000L)
-            tick++
-            breathPhaseIndex = (tick / 4) % 3
+            totalElapsed++
+            phaseElapsed++
+            val currentPhase = selectedBreath.phases[breathPhaseIdx % selectedBreath.phases.size]
+            val remPhase = currentPhase.second - phaseElapsed
+            if (remPhase <= 0) {
+                breathPhaseIdx = (breathPhaseIdx + 1) % selectedBreath.phases.size
+                phaseElapsed = 0
+                breathCountdown = selectedBreath.phases[breathPhaseIdx].second
+            } else {
+                breathCountdown = remPhase
+            }
+            guidedStepIdx = (totalElapsed / 35) % guidedSteps.size
             if (selectedMinutes > 0) {
                 if (remainingSeconds > 0) {
                     remainingSeconds--
                 } else {
                     player.stop()
                     isPlaying = false
+                    val sessionTitle = when (activeTab) {
+                        "BREATHE" -> selectedBreath.title
+                        "GUIDED" -> "Guided Meditation"
+                        else -> "Custom Sound Mix"
+                    }
+                    recordSession(sessionTitle, selectedMinutes)
                     remainingSeconds = selectedMinutes * 60
-                    Toast.makeText(context, "Meditation session complete!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Meditation session saved to history!", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    fun startOrPause() {
+    fun startCurrentMix() {
+        val anyActive = mixerLevels.values.any { it > 0.01f }
+        if (!anyActive) {
+            mixerLevels[MeditationSound.RAIN.key] = 0.5f
+        }
+        if (selectedMinutes > 0 && remainingSeconds <= 0) {
+            remainingSeconds = selectedMinutes * 60
+        }
+        player.startMixer(
+            context = context,
+            volumes = mixerLevels.toMap(),
+            customSoundKey = customSoundKey,
+            master = masterVolume,
+            onCustomError = {
+                Toast.makeText(context, "Custom audio could not play.", Toast.LENGTH_SHORT).show()
+            }
+        )
+        isPlaying = true
+    }
+
+    fun togglePlay() {
         if (isPlaying) {
             player.stop()
             isPlaying = false
         } else {
-            if (selectedMinutes > 0 && remainingSeconds <= 0) {
-                remainingSeconds = selectedMinutes * 60
-            }
-            isPlaying = true
-            if (selectedSound == MeditationSound.CUSTOM) {
-                val key = customSoundKey
-                if (key == null) {
-                    isPlaying = false
-                    audioPicker.launch(arrayOf("audio/*"))
-                    return
-                }
-                player.startCustom(context, key, volume) {
-                    isPlaying = false
-                    Toast.makeText(context, "Could not play that audio file.", Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                player.startBuiltIn(selectedSound, volume)
-            }
+            startCurrentMix()
         }
     }
 
     fun stopSession() {
+        if (isPlaying && selectedMinutes > 0) {
+            val doneMin = ((selectedMinutes * 60) - remainingSeconds) / 60
+            if (doneMin >= 1) {
+                recordSession("Meditation Session", doneMin)
+            }
+        }
         player.stop()
         isPlaying = false
-        breathPhaseIndex = 0
         remainingSeconds = selectedMinutes * 60
+        breathPhaseIdx = 0
     }
 
-    val infinite = rememberInfiniteTransition(label = "breathAnim")
+    val infinite = rememberInfiniteTransition(label = "rrBreathAnim")
     val breathScale by infinite.animateFloat(
         initialValue = 0.88f,
-        targetValue = if (isPlaying) 1.16f else 0.94f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
+        targetValue = if (isPlaying) 1.18f else 0.94f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breathScale"
     )
     val haloAlpha by infinite.animateFloat(
         initialValue = 0.25f,
-        targetValue = if (isPlaying) 0.55f else 0.30f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
+        targetValue = if (isPlaying) 0.58f else 0.28f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "haloAlpha"
     )
-
+    val currentBreathLabel = selectedBreath.phases[breathPhaseIdx % selectedBreath.phases.size].first
     val customLabel = customSoundKey?.let { CustomRingtoneHelper.labelFor(context, it) }
+    val activeTracksCount = mixerLevels.entries.count { it.value > 0.01f }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
             title = "Meditation",
-            subtitle = "Calm pastel sound sanctuary",
+            subtitle = "Sound mixer, breathing & sleep timer",
             onBack = onBack
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Hero Watercolor Card + Breathing Circle
+            // Hero Sanctuary Card
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(30.dp), ambientColor = SkyBlue.copy(alpha = 0.25f))
-                        .clip(RoundedCornerShape(30.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(30.dp))
+                        .shadow(10.dp, RoundedCornerShape(28.dp), ambientColor = BrandBlue.copy(alpha = 0.25f))
+                        .clip(RoundedCornerShape(28.dp))
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_meditation_hero),
-                        contentDescription = "Peaceful pastel lotus ripples",
+                        contentDescription = "Meditation sanctuary background",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize()
                     )
@@ -250,295 +432,442 @@ fun MeditationScreen(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.48f),
-                                        Color(0xFFF0F9FF).copy(alpha = 0.62f),
-                                        Color(0xFFFFF1F6).copy(alpha = 0.58f)
+                                        BrandBlue.copy(alpha = 0.72f),
+                                        BrandIndigo.copy(alpha = 0.78f),
+                                        BrandPurple.copy(alpha = 0.84f)
                                     )
                                 )
                             )
                     )
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 26.dp, horizontal = 20.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp, horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(196.dp)
-                        ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(156.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(170.dp)
+                                    .size(144.dp)
                                     .scale(breathScale)
                                     .alpha(haloAlpha)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(BlossomPink.copy(alpha = 0.45f), SkyBlue.copy(alpha = 0.35f), MintGreen.copy(alpha = 0.20f))
-                                        )
-                                    )
+                                    .background(Color.White.copy(alpha = 0.42f))
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.92f),
-                                shadowElevation = 6.dp,
-                                border = BorderStroke(2.dp, SkyBlue.copy(alpha = 0.38f)),
-                                modifier = Modifier
-                                    .size(138.dp)
-                                    .scale(if (isPlaying) 0.95f + (breathScale - 0.88f) * 0.3f else 1f)
+                                color = Color.White.copy(alpha = 0.20f),
+                                border = BorderStroke(2.dp, Color.White.copy(alpha = 0.6f)),
+                                modifier = Modifier.size(120.dp)
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(12.dp)
+                                    verticalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Spa,
-                                        contentDescription = null,
-                                        tint = BlossomPink,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                    Spacer(Modifier.height(4.dp))
+                                    Icon(Icons.Rounded.Spa, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                                     Text(
                                         text = if (selectedMinutes == 0) "∞"
                                         else "%02d:%02d".format(remainingSeconds / 60, remainingSeconds % 60),
                                         fontFamily = MonoFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 24.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = Color.White
                                     )
                                     Text(
-                                        text = if (isPlaying) breathLabels[breathPhaseIndex] else "Ready",
+                                        text = if (isPlaying) "$currentBreathLabel ${breathCountdown}s" else "$activeTracksCount active",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textAlign = TextAlign.Center
+                                        color = Color.White.copy(alpha = 0.9f)
                                     )
                                 }
                             }
                         }
 
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = if (selectedSound == MeditationSound.CUSTOM) (customLabel ?: "My Audio File") else selectedSound.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (selectedSound == MeditationSound.CUSTOM) "Looping from your phone storage"
-                            else selectedSound.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(Modifier.height(18.dp))
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
                                 onClick = ::stopSession,
                                 shape = CircleShape,
-                                color = Color.White,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                shadowElevation = 2.dp,
-                                modifier = Modifier.size(54.dp).testTag("meditation_stop_button")
+                                color = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.size(50.dp).testTag("meditation_stop_button")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Stop, contentDescription = "Stop session", tint = BlossomPink, modifier = Modifier.size(26.dp))
+                                    Icon(Icons.Rounded.Stop, contentDescription = "Stop session", tint = Color.White)
                                 }
                             }
                             Surface(
-                                onClick = ::startOrPause,
+                                onClick = ::togglePlay,
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                shadowElevation = 8.dp,
-                                modifier = Modifier.size(72.dp).testTag("meditation_play_button")
+                                color = Color.White,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.size(66.dp).testTag("meditation_play_button")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = if (isPlaying) "Pause meditation" else "Play meditation",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(36.dp)
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = BrandPurple,
+                                        modifier = Modifier.size(34.dp)
                                     )
                                 }
                             }
-                            Spacer(Modifier.size(54.dp))
-                        }
-                    }
-                }
-            }
-
-            // Timer Presets
-            item {
-                StyledCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Session Duration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(5, 10, 15, 20, 30, 0).forEach { mins ->
-                                FilterChip(
-                                    selected = selectedMinutes == mins,
-                                    onClick = {
-                                        selectedMinutes = mins
-                                        remainingSeconds = mins * 60
-                                    },
-                                    label = { Text(if (mins == 0) "Continuous" else "${mins} min") }
-                                )
+                            Surface(
+                                onClick = { showSaveMixDialog = true },
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.size(50.dp).testTag("meditation_save_mix_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save mix", tint = Color.White)
+                                }
                             }
                         }
+
+                        Spacer(Modifier.height(12.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = "Volume",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Master volume", tint = Color.White, modifier = Modifier.size(18.dp))
                             Slider(
-                                value = volume,
+                                value = masterVolume,
                                 onValueChange = {
-                                    volume = it
+                                    masterVolume = it
                                     player.setVolume(it)
                                 },
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                "${(volume * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(38.dp),
-                                textAlign = TextAlign.End
-                            )
+                            Text("${(masterVolume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.width(34.dp))
                         }
                     }
                 }
             }
 
-            // Built-in Calming Sounds
+            // Sleep Timer Strip
             item {
-                Text(
-                    "Calming Sounds",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-            }
-
-            val builtIns = listOf(
-                Triple(MeditationSound.RAIN, Icons.Rounded.WaterDrop, SkyBlue),
-                Triple(MeditationSound.OCEAN, Icons.Rounded.Waves, Color(0xFF3B82F6)),
-                Triple(MeditationSound.OM, Icons.Rounded.SelfImprovement, LavenderAccent),
-                Triple(MeditationSound.BOWL, Icons.Rounded.MusicNote, BlossomPink),
-                Triple(MeditationSound.FOREST, Icons.Rounded.Air, MintGreen)
-            )
-            items(builtIns.chunked(2).size) { rowIndex ->
-                val pair = builtIns.chunked(2)[rowIndex]
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    pair.forEach { (sound, icon, tint) ->
-                        MeditationSoundCard(
-                            title = sound.title,
-                            subtitle = sound.subtitle,
-                            icon = icon,
-                            tint = tint,
-                            selected = selectedSound == sound,
+                    Text("Sleep:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf(5, 10, 15, 20, 30, 60, 0).forEach { mins ->
+                        FilterChip(
+                            selected = selectedMinutes == mins,
                             onClick = {
-                                selectedSound = sound
-                                if (isPlaying) {
-                                    player.startBuiltIn(sound, volume)
-                                }
+                                selectedMinutes = mins
+                                remainingSeconds = mins * 60
                             },
-                            modifier = Modifier.weight(1f)
+                            label = { Text(if (mins == 0) "∞" else "${mins}m") }
                         )
                     }
-                    if (pair.size == 1) {
-                        Spacer(Modifier.weight(1f))
+                }
+            }
+
+            // Mode Tabs
+            item {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "MIXER" to ("Mixer" to Icons.Rounded.Tune),
+                        "SOUNDS" to ("Sounds" to Icons.Rounded.MusicNote),
+                        "BREATHE" to ("Breathe" to Icons.Rounded.Air),
+                        "GUIDED" to ("Guided" to Icons.Rounded.SelfImprovement),
+                        "HISTORY" to ("History" to Icons.Rounded.History)
+                    ).forEach { (key, meta) ->
+                        FilterChip(
+                            selected = activeTab == key,
+                            onClick = { activeTab = key },
+                            leadingIcon = { Icon(meta.second, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(meta.first) },
+                            modifier = Modifier.testTag("meditation_tab_${key.lowercase()}")
+                        )
                     }
                 }
             }
 
-            // Pick Your Own Audio File
-            item {
-                StyledCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    borderColor = if (selectedSound == MeditationSound.CUSTOM) BlossomPink.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(BlossomPink.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
+            when (activeTab) {
+                "MIXER" -> {
+                    if (savedMixes.isNotEmpty()) {
+                        item {
+                            Text("Saved Favourite Mixes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.AudioFile, contentDescription = null, tint = BlossomPink, modifier = Modifier.size(22.dp))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Choose Audio from File", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = customLabel ?: "Play any relaxing MP3, WAV or audio file from your phone",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("meditation_pick_file_button")
-                        ) {
-                            Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (customLabel != null) "Change Audio File" else "Select from Phone Files")
-                        }
-                        if (customSoundKey != null && selectedSound != MeditationSound.CUSTOM) {
-                            Surface(
-                                onClick = {
-                                    selectedSound = MeditationSound.CUSTOM
-                                    if (isPlaying) {
-                                        player.startCustom(context, customSoundKey!!, volume) {
-                                            isPlaying = false
+                                savedMixes.forEach { mix ->
+                                    Surface(
+                                        onClick = {
+                                            mixerLevels.keys.forEach { mixerLevels[it] = 0f }
+                                            mix.volumes.forEach { (k, v) -> mixerLevels[k] = v }
+                                            if (isPlaying) startCurrentMix()
+                                            Toast.makeText(context, "Loaded \"${mix.name}\"", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(mix.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                            Spacer(Modifier.width(6.dp))
+                                            IconButton(
+                                                onClick = { onSaveMixesJson(serializeMixes(savedMixes.filterNot { it.id == mix.id })) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Delete mix", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = TealAccent.copy(alpha = 0.12f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "Use saved file: $customLabel",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TealAccent,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        StyledCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("Custom Sound Mixer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Blend sounds together in real time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = { showSaveMixDialog = true }) {
+                                        Text("Save Mix")
+                                    }
+                                }
+                                soundCatalog.forEach { (sound, icon, tint) ->
+                                    val vol = mixerLevels[sound.key] ?: 0f
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(tint.copy(alpha = if (vol > 0.01f) 0.22f else 0.10f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(icon, contentDescription = sound.title, tint = tint, modifier = Modifier.size(18.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(sound.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                                Text("${(vol * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                            }
+                                            Slider(
+                                                value = vol,
+                                                onValueChange = {
+                                                    mixerLevels[sound.key] = it
+                                                    player.setTrackVolume(sound.key, it)
+                                                },
+                                                modifier = Modifier.height(28.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                // Custom Audio File row
+                                val cVol = mixerLevels[MeditationSound.CUSTOM.key] ?: 0f
+                                OutlinedButton(
+                                    onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("meditation_pick_file_button")
+                                ) {
+                                    Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(customLabel ?: "Add Audio File from Phone", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (customSoundKey != null) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("My File", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(64.dp))
+                                        Slider(
+                                            value = cVol,
+                                            onValueChange = {
+                                                mixerLevels[MeditationSound.CUSTOM.key] = it
+                                                player.setTrackVolume(MeditationSound.CUSTOM.key, it)
+                                                if (isPlaying && it > 0.01f) {
+                                                    player.ensureCustomStarted(context, customSoundKey!!)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text("${(cVol * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "SOUNDS" -> {
+                    val sorted = soundCatalog.sortedByDescending { it.first.key in favoriteSet }
+                    items(sorted.chunked(2).size) { idx ->
+                        val pair = sorted.chunked(2)[idx]
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { (sound, icon, tint) ->
+                                val isFav = sound.key in favoriteSet
+                                val isSelected = (mixerLevels[sound.key] ?: 0f) > 0.01f
+                                val borderColor by animateColorAsState(
+                                    if (isSelected) tint else MaterialTheme.colorScheme.outlineVariant,
+                                    label = "sndBorder"
                                 )
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = if (isSelected) tint.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .clickable {
+                                            mixerLevels.keys.forEach { mixerLevels[it] = 0f }
+                                            mixerLevels[sound.key] = 0.85f
+                                            startCurrentMix()
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(tint.copy(alpha = 0.16f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(icon, contentDescription = sound.title, tint = tint, modifier = Modifier.size(22.dp))
+                                            }
+                                            IconButton(onClick = { onToggleFavorite(sound.key) }) {
+                                                Icon(
+                                                    imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    contentDescription = if (isFav) "Unfavorite" else "Favorite",
+                                                    tint = if (isFav) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(sound.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(sound.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                "BREATHE" -> {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BREATH_PATTERNS.forEach { pattern ->
+                                val selected = selectedBreath.key == pattern.key
+                                StyledCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    onClick = {
+                                        selectedBreath = pattern
+                                        breathPhaseIdx = 0
+                                        breathCountdown = pattern.phases.first().second
+                                        if (!isPlaying) startCurrentMix()
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(pattern.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text(pattern.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        AccentBadge(pattern.phases.joinToString("-") { "${it.second}s" }, MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "GUIDED" -> {
+                    item {
+                        StyledCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AccentBadge("Step ${guidedStepIdx + 1} of ${guidedSteps.size}", BrandPurple, icon = Icons.Rounded.SelfImprovement)
+                                Text(guidedSteps[guidedStepIdx].first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text(guidedSteps[guidedStepIdx].second, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedButton(
+                                        onClick = { guidedStepIdx = (guidedStepIdx - 1 + guidedSteps.size) % guidedSteps.size },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) { Text("Previous") }
+                                    Button(
+                                        onClick = {
+                                            guidedStepIdx = (guidedStepIdx + 1) % guidedSteps.size
+                                            if (!isPlaying) startCurrentMix()
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) { Text("Next Step") }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "HISTORY" -> {
+                    if (historyEntries.isEmpty()) {
+                        item {
+                            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("No sessions logged yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Complete a timed meditation session to track your calm streak.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            val totalMin = historyEntries.sumOf { it.durationMinutes }
+                            StyledCard(modifier = Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("Total Mindful Time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("$totalMin minutes", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    AccentBadge("${historyEntries.size} sessions", BrandPurple)
+                                }
+                            }
+                        }
+                        items(historyEntries.size) { idx ->
+                            val item = historyEntries[idx]
+                            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(TimeUtils.formatShortDateTime(item.completedAtMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    AccentBadge("${item.durationMinutes} min", SuccessEmerald)
+                                }
                             }
                         }
                     }
@@ -546,59 +875,35 @@ fun MeditationScreen(
             }
         }
     }
-}
 
-@Composable
-private fun MeditationSoundCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    tint: Color,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) tint else MaterialTheme.colorScheme.outlineVariant,
-        label = "medBorder"
-    )
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = if (selected) tint.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
-        shadowElevation = if (selected) 3.dp else 1.dp,
-        modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = if (selected) 0.24f else 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(22.dp))
+    if (showSaveMixDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveMixDialog = false },
+            title = { Text("Save Favourite Mix") },
+            text = {
+                OutlinedTextField(
+                    value = newMixName,
+                    onValueChange = { newMixName = it },
+                    label = { Text("Mix name (e.g. Rainy Study)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val name = newMixName.trim().ifBlank { "Calm Mix ${savedMixes.size + 1}" }
+                    val activeMap = mixerLevels.filterValues { it > 0.01f }.toMap()
+                    val updated = listOf(SavedMix("mix_${System.currentTimeMillis()}", name, activeMap)) + savedMixes
+                    onSaveMixesJson(serializeMixes(updated))
+                    newMixName = ""
+                    showSaveMixDialog = false
+                    Toast.makeText(context, "Saved \"$name\"", Toast.LENGTH_SHORT).show()
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveMixDialog = false }) { Text("Cancel") }
             }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        )
     }
 }

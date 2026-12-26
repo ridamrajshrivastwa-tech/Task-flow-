@@ -150,7 +150,7 @@ fun QuickAddMenuSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Quick Create", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Choose what to add to your TaskFlow workspace", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Choose what to add to RR REMINDER", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 QuickAddTile("Reminder", "Smart alerts", Icons.Rounded.NotificationsActive, ElectricBlue, Modifier.weight(1f)) { onPick(CreateType.REMINDER) }
@@ -833,8 +833,11 @@ fun EventEditorSheet(
 @Composable
 fun AlarmEditorSheet(
     existing: AlarmEntity? = null,
+    initialSmartWake: Boolean = false,
+    use24HourClock: Boolean = false,
     onDismiss: () -> Unit,
-    onSave: (AlarmEntity) -> Unit
+    onSave: (AlarmEntity) -> Unit,
+    onSaveWithSmartWake: ((AlarmEntity, Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var label by remember { mutableStateOf(existing?.label ?: "Morning Alarm") }
@@ -842,6 +845,7 @@ fun AlarmEditorSheet(
     var minute by remember { mutableIntStateOf(existing?.minute ?: 0) }
     var soundKey by remember { mutableStateOf(existing?.soundKey ?: "alarm") }
     var vibrate by remember { mutableStateOf(existing?.vibrateEnabled ?: true) }
+    var smartWake by remember { mutableStateOf(initialSmartWake) }
     var snoozeMinutes by remember { mutableIntStateOf(existing?.snoozeMinutes ?: 5) }
     var selectedDays by remember {
         mutableStateOf(
@@ -868,7 +872,7 @@ fun AlarmEditorSheet(
                     TimePickerDialog(context, { _, h, min ->
                         hour = h
                         minute = min
-                    }, hour, minute, false).show()
+                    }, hour, minute, use24HourClock).show()
                 },
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -880,7 +884,7 @@ fun AlarmEditorSheet(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        TimeUtils.formatTime12h(hour, minute),
+                        TimeUtils.formatTime(hour, minute, use24HourClock),
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 36.sp,
@@ -930,17 +934,30 @@ fun AlarmEditorSheet(
                 }
             }
             SoundPickerSection(
-                title = "Alarm Sound / Custom Ringtone",
+                title = "Alarm Sound / Custom Audio File",
                 selectedSoundKey = soundKey,
-                builtIns = listOf("alarm" to "Classic", "bell" to "Bell", "ring" to "Ring", "default" to "Chime"),
+                builtIns = listOf(
+                    "alarm" to "Classic",
+                    "gentle_dawn" to "Gentle Dawn",
+                    "bell" to "Bell",
+                    "ring" to "Ring",
+                    "default" to "Chime"
+                ),
                 isAlarm = true,
                 onSelectSound = { soundKey = it }
             )
             Text("Snooze Duration", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(5, 10, 15).forEach { mins ->
+                listOf(5, 10, 15, 20).forEach { mins ->
                     FilterChip(selected = snoozeMinutes == mins, onClick = { snoozeMinutes = mins }, label = { Text("$mins min") })
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Smart Wake-up", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Gradually increase alarm volume over 25s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = smartWake, onCheckedChange = { smartWake = it }, modifier = Modifier.testTag("alarm_smart_wake_switch"))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text("Vibration", style = MaterialTheme.typography.bodyLarge)
@@ -951,18 +968,21 @@ fun AlarmEditorSheet(
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = {
-                        onSave(
-                            (existing ?: AlarmEntity(hour = hour, minute = minute)).copy(
-                                label = label.trim().ifBlank { "Alarm" },
-                                hour = hour,
-                                minute = minute,
-                                repeatDaysCsv = selectedDays.sorted().joinToString(","),
-                                soundKey = soundKey,
-                                vibrateEnabled = vibrate,
-                                snoozeMinutes = snoozeMinutes,
-                                isEnabled = true
-                            )
+                        val updated = (existing ?: AlarmEntity(hour = hour, minute = minute)).copy(
+                            label = label.trim().ifBlank { "Alarm" },
+                            hour = hour,
+                            minute = minute,
+                            repeatDaysCsv = selectedDays.sorted().joinToString(","),
+                            soundKey = soundKey,
+                            vibrateEnabled = vibrate,
+                            snoozeMinutes = snoozeMinutes,
+                            isEnabled = true
                         )
+                        if (onSaveWithSmartWake != null) {
+                            onSaveWithSmartWake(updated, smartWake)
+                        } else {
+                            onSave(updated)
+                        }
                     },
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Save Alarm") }

@@ -121,8 +121,8 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val displayTitle = if (hidePreview) "TaskFlow Reminder" else title
-        val displayBody = if (hidePreview) "Open TaskFlow to view details" else body.ifBlank { "Scheduled reminder" }
+        val displayTitle = if (hidePreview) "RR REMINDER" else title
+        val displayBody = if (hidePreview) "Open RR REMINDER to view details" else body.ifBlank { "Scheduled reminder" }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -152,16 +152,21 @@ object NotificationHelper {
         label: String,
         soundKey: String,
         vibrate: Boolean,
-        snoozeMinutes: Int
+        snoozeMinutes: Int,
+        smartWake: Boolean = false
     ) {
         ensureChannels(context)
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val ringingIntent = Intent(context, AlarmRingingActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(AlarmRingingActivity.EXTRA_ALARM_ID, alarmId)
+            putExtra(AlarmRingingActivity.EXTRA_LABEL, label.ifBlank { "RR REMINDER Alarm" })
+            putExtra(AlarmRingingActivity.EXTRA_SNOOZE_MIN, snoozeMinutes)
+            putExtra(AlarmRingingActivity.EXTRA_SMART_WAKE, smartWake)
         }
         val contentPending = PendingIntent.getActivity(
             context,
             40_000 + alarmId,
-            openIntent,
+            ringingIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -191,14 +196,15 @@ object NotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ALARMS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(label.ifBlank { "TaskFlow Alarm" })
-            .setContentText("Tap to open or dismiss")
+            .setContentTitle(label.ifBlank { "RR REMINDER Alarm" })
+            .setContentText(if (smartWake) "Smart Wake-up • Tap to open or dismiss" else "Tap to open or dismiss")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setSound(CustomRingtoneHelper.uriForSoundKey(context, soundKey))
             .setAutoCancel(true)
             .setOngoing(true)
             .setContentIntent(contentPending)
+            .setFullScreenIntent(contentPending, true)
             .addAction(0, "Snooze ${snoozeMinutes}m", snoozePending)
             .addAction(0, "Dismiss", dismissPending)
 
@@ -210,7 +216,13 @@ object NotificationHelper {
         manager?.notify(40_000 + alarmId, builder.build())
 
         // Play custom device audio file or chosen alarm sound directly in a loop until dismissed
-        CustomRingtoneHelper.playAlertSound(context, soundKey, isAlarm = true, loop = true)
+        CustomRingtoneHelper.playAlertSound(
+            context = context,
+            soundKey = soundKey,
+            isAlarm = true,
+            loop = true,
+            rampVolume = smartWake
+        )
     }
 
     fun showTimerFinishedNotification(context: Context, title: String, message: String) {

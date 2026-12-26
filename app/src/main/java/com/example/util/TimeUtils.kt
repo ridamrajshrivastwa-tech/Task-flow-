@@ -43,8 +43,19 @@ object TimeUtils {
         return SimpleDateFormat("hh:mm a", Locale.getDefault()).format(cal.time)
     }
 
-    fun formatLiveClock(millis: Long = System.currentTimeMillis()): String =
-        SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(Date(millis))
+    fun formatTime(hour: Int, minute: Int, use24h: Boolean): String {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+        }
+        val pattern = if (use24h) "HH:mm" else "hh:mm a"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(cal.time)
+    }
+
+    fun formatLiveClock(millis: Long = System.currentTimeMillis(), use24h: Boolean = false): String {
+        val pattern = if (use24h) "HH:mm:ss" else "hh:mm:ss a"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+    }
 
     fun formatFullDate(millis: Long = System.currentTimeMillis()): String =
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date(millis))
@@ -225,10 +236,15 @@ object TimeUtils {
         val dayDifferenceLabel: String
     )
 
-    fun worldClockInfo(timeZoneId: String, nowMillis: Long = System.currentTimeMillis()): WorldClockDisplay {
+    fun worldClockInfo(
+        timeZoneId: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        use24h: Boolean = false
+    ): WorldClockDisplay {
         val tz = TimeZone.getTimeZone(timeZoneId)
         val localTz = TimeZone.getDefault()
-        val timeSdf = SimpleDateFormat("hh:mm a", Locale.getDefault()).apply { timeZone = tz }
+        val timePattern = if (use24h) "HH:mm" else "hh:mm a"
+        val timeSdf = SimpleDateFormat(timePattern, Locale.getDefault()).apply { timeZone = tz }
         val dateSdf = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).apply { timeZone = tz }
         val dayKeyRemote = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = tz }.format(Date(nowMillis))
         val dayKeyLocal = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }.format(Date(nowMillis))

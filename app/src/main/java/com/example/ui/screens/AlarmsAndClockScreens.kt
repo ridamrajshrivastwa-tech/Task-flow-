@@ -37,8 +37,11 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -92,7 +95,10 @@ import java.util.TimeZone
 @Composable
 fun AlarmsScreen(
     alarms: List<AlarmEntity>,
+    smartWakeAlarmIds: Set<Int> = emptySet(),
+    use24HourClock: Boolean = false,
     onSave: (AlarmEntity) -> Unit,
+    onSaveWithSmartWake: ((AlarmEntity, Boolean) -> Unit)? = null,
     onToggle: (AlarmEntity) -> Unit,
     onDelete: (Int) -> Unit,
     onBack: () -> Unit
@@ -193,7 +199,7 @@ fun AlarmsScreen(
                             }
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = nextAlarm?.let { TimeUtils.formatTime12h(it.hour, it.minute) } ?: "--:--",
+                                text = nextAlarm?.let { TimeUtils.formatTime(it.hour, it.minute, use24HourClock) } ?: "--:--",
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 38.sp,
@@ -286,10 +292,11 @@ fun AlarmsScreen(
                         targetValue = if (alarm.isEnabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         label = "alarmBg"
                     )
-                    val time12 = TimeUtils.formatTime12h(alarm.hour, alarm.minute)
-                    val parts = time12.split(" ")
-                    val digitsPart = parts.firstOrNull() ?: time12
-                    val amPmPart = parts.getOrNull(1).orEmpty()
+                    val timeFormatted = TimeUtils.formatTime(alarm.hour, alarm.minute, use24HourClock)
+                    val parts = timeFormatted.split(" ")
+                    val digitsPart = parts.firstOrNull() ?: timeFormatted
+                    val amPmPart = if (use24HourClock) "" else parts.getOrNull(1).orEmpty()
+                    val isSmartWake = alarm.id in smartWakeAlarmIds
 
                     StyledCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -369,7 +376,9 @@ fun AlarmsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                                     AccentBadge(soundLabel, MaterialTheme.colorScheme.primary, icon = Icons.Rounded.MusicNote)
                                     AccentBadge("${alarm.snoozeMinutes}m", IndigoAccent, icon = Icons.Rounded.Snooze)
-                                    if (alarm.vibrateEnabled) {
+                                    if (isSmartWake) {
+                                        AccentBadge("Smart Wake", Color(0xFF7C3AED), icon = Icons.Rounded.WbTwilight)
+                                    } else if (alarm.vibrateEnabled) {
                                         AccentBadge("Vib", Color(0xFF0D9488), icon = Icons.Rounded.Vibration)
                                     }
                                 }
@@ -392,10 +401,18 @@ fun AlarmsScreen(
     if (showEditor) {
         AlarmEditorSheet(
             existing = editing,
+            initialSmartWake = editing?.id in smartWakeAlarmIds,
+            use24HourClock = use24HourClock,
             onDismiss = { showEditor = false },
             onSave = {
                 onSave(it)
                 showEditor = false
+            },
+            onSaveWithSmartWake = onSaveWithSmartWake?.let { cb ->
+                { entity, smart ->
+                    cb(entity, smart)
+                    showEditor = false
+                }
             }
         )
     }
@@ -443,6 +460,10 @@ private fun isDaytimeInZone(timeZoneId: String, nowMillis: Long): Boolean {
 @Composable
 fun WorldClockScreen(
     clocks: List<WorldClockEntity>,
+    favoriteClockIds: Set<Int> = emptySet(),
+    use24HourClock: Boolean = false,
+    onToggleFavorite: (Int) -> Unit = {},
+    onToggle24Hour: (Boolean) -> Unit = {},
     onAddCity: (String, String, String) -> Unit,
     onDeleteCity: (Int) -> Unit,
     onBack: () -> Unit
@@ -458,8 +479,11 @@ fun WorldClockScreen(
     }
 
     val localTzName = remember { TimeZone.getDefault().id }
-    val localDisplay = remember(nowMillis) { TimeUtils.worldClockInfo(localTzName, nowMillis) }
+    val localDisplay = remember(nowMillis, use24HourClock) { TimeUtils.worldClockInfo(localTzName, nowMillis, use24HourClock) }
     val localIsDay = remember(nowMillis) { isDaytimeInZone(localTzName, nowMillis) }
+    val sortedClocks = remember(clocks, favoriteClockIds) {
+        clocks.sortedByDescending { it.id in favoriteClockIds }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
@@ -467,6 +491,20 @@ fun WorldClockScreen(
             subtitle = "${clocks.size} saved global time zones",
             onBack = onBack,
             actions = {
+                Surface(
+                    onClick = { onToggle24Hour(!use24HourClock) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.padding(end = 6.dp).minimumInteractiveComponentSize()
+                ) {
+                    Text(
+                        text = if (use24HourClock) "24H" else "12H",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
@@ -539,28 +577,32 @@ fun WorldClockScreen(
                     )
                 }
             } else {
-                items(clocks, key = { it.id }) { item ->
-                    val info = TimeUtils.worldClockInfo(item.timeZoneId, nowMillis)
+                items(sortedClocks, key = { it.id }) { item ->
+                    val info = TimeUtils.worldClockInfo(item.timeZoneId, nowMillis, use24HourClock)
                     val isDay = isDaytimeInZone(item.timeZoneId, nowMillis)
+                    val isFav = item.id in favoriteClockIds
                     val flag = remember(item.country) { countryFlagEmoji(item.country) }
                     val accentColors = if (isDay) listOf(Color(0xFFF59E0B), Color(0xFFFBBF24))
                     else listOf(LavenderAccent, Color(0xFFA78BFA))
 
-                    StyledCard(modifier = Modifier.fillMaxWidth()) {
+                    StyledCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        borderColor = if (isFav) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(50.dp)
+                                    .size(48.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Brush.linearGradient(accentColors.map { it.copy(alpha = 0.16f) })),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(text = flag, fontSize = 26.sp)
+                                Text(text = flag, fontSize = 24.sp)
                             }
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(item.city, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -589,8 +631,18 @@ fun WorldClockScreen(
                                 )
                                 Text(info.dateText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { onDeleteCity(item.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove city", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconButton(onClick = { onToggleFavorite(item.id) }) {
+                                    Icon(
+                                        imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = if (isFav) "Remove favorite" else "Favorite city",
+                                        tint = if (isFav) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteCity(item.id) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove city", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                                }
                             }
                         }
                     }

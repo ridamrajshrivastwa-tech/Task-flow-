@@ -34,6 +34,7 @@ import com.example.ui.components.EventEditorSheet
 import com.example.ui.components.NoteEditorSheet
 import com.example.ui.components.QuickAddMenuSheet
 import com.example.ui.components.ReminderEditorSheet
+import com.example.ui.components.RrAppBackground
 import com.example.ui.components.TaskEditorSheet
 import com.example.ui.components.TaskFlowBottomBar
 import com.example.ui.navigation.TaskFlowRoutes
@@ -50,17 +51,21 @@ import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileAndSettingsScreen
 import com.example.ui.screens.RemindersScreen
-import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SmartSearchScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.TasksScreen
+import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.TimerStopwatchScreen
 import com.example.ui.screens.WeatherScreen
 import com.example.ui.screens.WorldClockScreen
+import com.example.ui.theme.CloudBackground
+import com.example.ui.theme.MidnightCanvas
 import com.example.ui.theme.TaskFlowTheme
+import com.example.ui.theme.isTaskFlowDark
 import com.example.viewmodel.AiAssistantViewModel
 import com.example.viewmodel.TaskFlowViewModel
 import com.example.viewmodel.WeatherViewModel
+import com.example.widgets.EXTRA_WIDGET_ROUTE
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,25 +92,45 @@ class MainActivity : ComponentActivity() {
                 weatherVm.loadCity(prefs.selectedWeatherCity)
             }
 
-            TaskFlowTheme(themeMode = prefs.themeMode) {
-                var splashDone by remember { mutableStateOf(false) }
+            val initialWidgetRoute = remember { intent?.getStringExtra(EXTRA_WIDGET_ROUTE) }
 
-                Crossfade(
-                    targetState = when {
-                        !splashDone -> "SPLASH"
-                        !prefs.hasCompletedOnboarding -> "ONBOARDING"
-                        else -> "MAIN"
-                    },
-                    label = "rootStage"
-                ) { stage ->
-                    when (stage) {
-                        "SPLASH" -> SplashScreen(onFinished = { splashDone = true })
-                        "ONBOARDING" -> OnboardingScreen(onComplete = { name -> mainVm.completeOnboarding(name) })
-                        else -> TaskFlowAppHost(
-                            mainVm = mainVm,
-                            weatherVm = weatherVm,
-                            aiVm = aiVm
-                        )
+            val isDark = isTaskFlowDark(prefs.themeMode)
+            TaskFlowTheme(
+                themeMode = prefs.themeMode,
+                accentKey = prefs.accentKey,
+                cardStyle = prefs.cardStyle,
+                backgroundStyle = prefs.backgroundStyle,
+                iconStyle = prefs.iconStyle,
+                fontScale = prefs.fontScale,
+                backgroundDimAlpha = prefs.backgroundDimAlpha
+            ) {
+                var splashDone by remember { mutableStateOf(!initialWidgetRoute.isNullOrBlank()) }
+
+                RrAppBackground(
+                    backgroundStyle = prefs.backgroundStyle,
+                    customBackgroundVersion = prefs.customBackgroundVersion,
+                    dimAlpha = prefs.backgroundDimAlpha,
+                    isDark = isDark,
+                    fallbackColor = if (isDark) MidnightCanvas else CloudBackground
+                ) {
+                    Crossfade(
+                        targetState = when {
+                            !splashDone -> "SPLASH"
+                            !prefs.hasCompletedOnboarding -> "ONBOARDING"
+                            else -> "MAIN"
+                        },
+                        label = "rootStage"
+                    ) { stage ->
+                        when (stage) {
+                            "SPLASH" -> SplashScreen(onFinished = { splashDone = true })
+                            "ONBOARDING" -> OnboardingScreen(onComplete = { name -> mainVm.completeOnboarding(name) })
+                            else -> TaskFlowAppHost(
+                                mainVm = mainVm,
+                                weatherVm = weatherVm,
+                                aiVm = aiVm,
+                                initialRoute = initialWidgetRoute
+                            )
+                        }
                     }
                 }
             }
@@ -117,7 +142,8 @@ class MainActivity : ComponentActivity() {
 private fun TaskFlowAppHost(
     mainVm: TaskFlowViewModel,
     weatherVm: WeatherViewModel,
-    aiVm: AiAssistantViewModel
+    aiVm: AiAssistantViewModel,
+    initialRoute: String? = null
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -151,11 +177,20 @@ private fun TaskFlowAppHost(
     val topLevelRoutes = remember {
         setOf(
             TaskFlowRoutes.HOME,
-            TaskFlowRoutes.APPS,
             TaskFlowRoutes.CALENDAR,
             TaskFlowRoutes.ASSISTANT,
             TaskFlowRoutes.PROFILE
         )
+    }
+
+    LaunchedEffect(initialRoute) {
+        if (!initialRoute.isNullOrBlank() && initialRoute != TaskFlowRoutes.HOME) {
+            runCatching { navController.navigate(initialRoute) }
+        }
+    }
+
+    LaunchedEffect(reminders.size, tasks.size, alarms.count { it.isEnabled }, prefs.selectedWeatherCity, prefs.use24HourClock) {
+        mainVm.refreshWidgets()
     }
 
     fun navigateTopLevel(route: String) {
@@ -201,7 +236,10 @@ private fun TaskFlowAppHost(
                     onToggleAlarm = mainVm::toggleAlarm,
                     timerState = timerState,
                     stopwatchState = stopwatchState,
-                    focusState = focusState
+                    focusState = focusState,
+                    habits = habits,
+                    habitLogs = habitLogs,
+                    focusSessions = focusSessions
                 )
             }
             composable(TaskFlowRoutes.APPS) {
@@ -230,9 +268,14 @@ private fun TaskFlowAppHost(
                     uiState = aiUiState,
                     pendingConfirmation = pendingConfirm,
                     onSendCommand = { text ->
-                        aiVm.sendCommand(text) {
-                            navController.navigate(TaskFlowRoutes.TIMER_STOPWATCH)
-                        }
+                        aiVm.sendCommand(
+                            text = text,
+                            heyReminderEnabled = prefs.heyReminderEnabled,
+                            onStartTimerRequested = { navController.navigate(TaskFlowRoutes.TIMER_STOPWATCH) },
+                            onStartMeditationRequested = { navController.navigate(TaskFlowRoutes.MEDITATION) },
+                            onShowWeatherRequested = { navController.navigate(TaskFlowRoutes.WEATHER) },
+                            onShowHabitsRequested = { navController.navigate(TaskFlowRoutes.HABITS) }
+                        )
                     },
                     onConfirmAction = aiVm::confirmPendingAction,
                     onCancelAction = aiVm::cancelPendingAction,
@@ -240,7 +283,9 @@ private fun TaskFlowAppHost(
                     onDismissError = aiVm::dismissError,
                     language = prefs.language,
                     onLanguageChange = mainVm::setLanguage,
-                    latestSpokenReply = latestSpokenReply
+                    latestSpokenReply = latestSpokenReply,
+                    heyReminderEnabled = prefs.heyReminderEnabled,
+                    onToggleHeyReminder = mainVm::setHeyReminderEnabled
                 )
             }
             composable(TaskFlowRoutes.PROFILE) {
@@ -257,7 +302,9 @@ private fun TaskFlowAppHost(
                     onSetLanguage = mainVm::setLanguage,
                     onSetPrivacyHide = mainVm::setPrivacyHidePreviews,
                     onExportJson = { mainVm.repository.exportBackupJson() },
-                    onRestoreJson = { mainVm.repository.restoreBackupJson(it) }
+                    onRestoreJson = { mainVm.repository.restoreBackupJson(it) },
+                    onSetUse24HourClock = mainVm::setUse24HourClock,
+                    onSetHeyReminderEnabled = mainVm::setHeyReminderEnabled
                 )
             }
             composable(TaskFlowRoutes.TOOLS_HUB) {
@@ -275,6 +322,12 @@ private fun TaskFlowAppHost(
             }
             composable(TaskFlowRoutes.MEDITATION) {
                 MeditationScreen(
+                    favoritesCsv = prefs.meditationFavoritesCsv,
+                    savedMixesJson = prefs.meditationMixesJson,
+                    historyJson = prefs.meditationHistoryJson,
+                    onToggleFavorite = mainVm::toggleMeditationFavorite,
+                    onSaveMixesJson = mainVm::setMeditationMixesJson,
+                    onSaveHistoryJson = mainVm::setMeditationHistoryJson,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -282,6 +335,7 @@ private fun TaskFlowAppHost(
                 RemindersScreen(
                     reminders = reminders,
                     defaultSound = prefs.defaultSoundKey,
+                    use24HourClock = prefs.use24HourClock,
                     onSave = mainVm::saveReminder,
                     onToggleComplete = mainVm::toggleReminder,
                     onSnooze = mainVm::snoozeReminder,
@@ -299,9 +353,15 @@ private fun TaskFlowAppHost(
                 )
             }
             composable(TaskFlowRoutes.ALARMS) {
+                val smartWakeIds = remember(prefs.smartWakeAlarmIdsCsv) {
+                    prefs.smartWakeAlarmIdsCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                }
                 AlarmsScreen(
                     alarms = alarms,
+                    smartWakeAlarmIds = smartWakeIds,
+                    use24HourClock = prefs.use24HourClock,
                     onSave = mainVm::saveAlarm,
+                    onSaveWithSmartWake = mainVm::saveAlarmWithSmartWake,
                     onToggle = mainVm::toggleAlarm,
                     onDelete = mainVm::deleteAlarm,
                     onBack = { navController.popBackStack() }
@@ -336,16 +396,30 @@ private fun TaskFlowAppHost(
                 )
             }
             composable(TaskFlowRoutes.WORLD_CLOCK) {
+                val favClockIds = remember(prefs.favoriteWorldClockIdsCsv) {
+                    prefs.favoriteWorldClockIdsCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                }
                 WorldClockScreen(
                     clocks = worldClocks,
+                    favoriteClockIds = favClockIds,
+                    use24HourClock = prefs.use24HourClock,
+                    onToggleFavorite = mainVm::toggleFavoriteWorldClock,
+                    onToggle24Hour = mainVm::setUse24HourClock,
                     onAddCity = mainVm::addWorldClock,
                     onDeleteCity = mainVm::deleteWorldClock,
                     onBack = { navController.popBackStack() }
                 )
             }
             composable(TaskFlowRoutes.NOTES) {
+                val lockedNoteIds = remember(prefs.lockedNoteIdsCsv) {
+                    prefs.lockedNoteIdsCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                }
                 NotesScreen(
                     notes = notes,
+                    privateNotePin = prefs.privateNotePin,
+                    lockedNoteIds = lockedNoteIds,
+                    onSetPrivatePin = mainVm::setPrivateNotePin,
+                    onToggleNoteLock = mainVm::toggleLockedNote,
                     onSave = mainVm::saveNote,
                     onTogglePin = mainVm::toggleNotePin,
                     onDelete = mainVm::deleteNote,
@@ -366,6 +440,8 @@ private fun TaskFlowAppHost(
                 FocusModeScreen(
                     focusState = focusState,
                     sessions = focusSessions,
+                    dailyTargetMinutes = prefs.dailyFocusTargetMinutes,
+                    onSetDailyTarget = mainVm::setDailyFocusTargetMinutes,
                     onConfigure = mainVm::configureFocus,
                     onToggle = mainVm::toggleFocusTimer,
                     onReset = mainVm::resetFocusTimer,
@@ -382,7 +458,11 @@ private fun TaskFlowAppHost(
                         weatherVm.loadCity(city, forceRefresh = true)
                     },
                     onRefresh = { weatherVm.loadCity(prefs.selectedWeatherCity, forceRefresh = true) },
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onUseCurrentLocation = { lat, lon, city, state ->
+                        mainVm.setSelectedWeatherCity(city)
+                        weatherVm.loadByCoords(lat, lon, city, state)
+                    }
                 )
             }
             composable(TaskFlowRoutes.SEARCH) {
@@ -398,14 +478,20 @@ private fun TaskFlowAppHost(
                     onBack = { navController.popBackStack() }
                 )
             }
-            composable(TaskFlowRoutes.REPORTS) {
-                ReportsScreen(
-                    tasks = tasks,
-                    reminders = reminders,
-                    habits = habits,
-                    habitLogs = habitLogs,
+            composable(TaskFlowRoutes.THEME_STUDIO) {
+                ThemeStudioScreen(
+                    prefs = prefs,
                     onBack = { navController.popBackStack() },
-                    focusSessions = focusSessions
+                    onSetThemeMode = mainVm::setThemeMode,
+                    onSetAccentKey = mainVm::setAccentKey,
+                    onSetCardStyle = mainVm::setCardStyle,
+                    onSetBackgroundStyle = mainVm::setBackgroundStyle,
+                    onSetIconStyle = mainVm::setIconStyle,
+                    onSetFontScale = mainVm::setFontScale,
+                    onSetUse24HourClock = mainVm::setUse24HourClock,
+                    onSetMyDaySectionsCsv = mainVm::setMyDaySectionsCsv,
+                    onSetCustomBackgroundSelected = mainVm::setCustomBackgroundSelected,
+                    onSetBackgroundDimAlpha = mainVm::setBackgroundDimAlpha
                 )
             }
             composable(TaskFlowRoutes.ACCOUNT_SETTINGS) {
@@ -460,8 +546,13 @@ private fun TaskFlowAppHost(
             onSave = { mainVm.saveEvent(it); activeCreator = null }
         )
         CreateType.ALARM -> AlarmEditorSheet(
+            use24HourClock = prefs.use24HourClock,
             onDismiss = { activeCreator = null },
-            onSave = { mainVm.saveAlarm(it); activeCreator = null }
+            onSave = { mainVm.saveAlarm(it); activeCreator = null },
+            onSaveWithSmartWake = { item, smartWake ->
+                mainVm.saveAlarmWithSmartWake(item, smartWake)
+                activeCreator = null
+            }
         )
         null -> Unit
     }

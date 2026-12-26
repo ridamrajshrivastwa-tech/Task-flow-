@@ -173,6 +173,25 @@ class WeatherRepository(private val context: Context) {
         }
     }
 
+    suspend fun fetchWeatherByCoords(
+        lat: Double,
+        lon: Double,
+        cityLabel: String,
+        stateLabel: String = "Current Location"
+    ): Result<WeatherSnapshot> = withContext(Dispatchers.IO) {
+        val virtualCity = IndianCity(cityLabel, stateLabel, lat, lon)
+        if (!hasNetwork()) {
+            return@withContext Result.failure(Exception("No internet connection for live GPS weather."))
+        }
+        try {
+            val response = api.getForecast(latitude = lat, longitude = lon, timezone = "auto")
+            saveCache(virtualCity.name, response)
+            Result.success(mapSnapshot(virtualCity, response, System.currentTimeMillis(), false))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Unable to fetch local weather."))
+        }
+    }
+
     private fun saveCache(cityName: String, response: OpenMeteoResponse) {
         try {
             val json = adapter.toJson(response)

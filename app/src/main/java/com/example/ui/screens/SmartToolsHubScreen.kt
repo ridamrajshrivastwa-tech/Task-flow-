@@ -30,11 +30,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -111,7 +111,7 @@ fun AppsHubScreen(
                     AppLauncherTile("world_clock", "World Clock", TaskFlowRoutes.WORLD_CLOCK, Icons.Rounded.Public, Color(0xFF6366F1), Color(0xFFA5B4FC)),
                     AppLauncherTile("focus", "Focus", TaskFlowRoutes.FOCUS, Icons.Rounded.SelfImprovement, Color(0xFF22C592), Color(0xFF7DD3FC)),
                     AppLauncherTile("habits", "Habits", TaskFlowRoutes.HABITS, Icons.Rounded.TrackChanges, Color(0xFFF59E0B), Color(0xFFFDE68A)),
-                    AppLauncherTile("reports", "Reports", TaskFlowRoutes.REPORTS, Icons.Rounded.BarChart, Color(0xFFF472B6), Color(0xFFFBCFE8))
+                    AppLauncherTile("theme_studio", "Theme Studio", TaskFlowRoutes.THEME_STUDIO, Icons.Rounded.Palette, Color(0xFF7C3AED), Color(0xFF2563EB))
                 )
             ),
             AppSection(
@@ -119,7 +119,7 @@ fun AppsHubScreen(
                 tiles = listOf(
                     AppLauncherTile("meditation", "Meditation", TaskFlowRoutes.MEDITATION, Icons.Rounded.Spa, Color(0xFFEC4899), Color(0xFF6EE7B7)),
                     AppLauncherTile("weather", "Weather", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, Color(0xFF38BDF8), Color(0xFFBAE6FD)),
-                    AppLauncherTile("assistant", "AI Chat", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF3B82F6), Color(0xFFA78BFA)),
+                    AppLauncherTile("assistant", "RR AI", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF3B82F6), Color(0xFFA78BFA)),
                     AppLauncherTile("profile", "Profile", TaskFlowRoutes.PROFILE, Icons.Rounded.Person, Color(0xFF14B8A6), Color(0xFF67E8F9))
                 )
             )
@@ -151,7 +151,7 @@ fun AppsHubScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "All TaskFlow tools in one bright place",
+                    text = "All RR REMINDER tools in one place",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

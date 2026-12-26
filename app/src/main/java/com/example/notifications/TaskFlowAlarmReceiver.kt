@@ -15,7 +15,7 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val type = intent.getStringExtra(TaskFlowScheduler.EXTRA_TYPE) ?: return
         val id = intent.getIntExtra(TaskFlowScheduler.EXTRA_ID, 0)
-        val title = intent.getStringExtra(TaskFlowScheduler.EXTRA_TITLE) ?: "TaskFlow"
+        val title = intent.getStringExtra(TaskFlowScheduler.EXTRA_TITLE) ?: "RR REMINDER"
         val body = intent.getStringExtra(TaskFlowScheduler.EXTRA_BODY) ?: ""
         val sound = intent.getStringExtra(TaskFlowScheduler.EXTRA_SOUND) ?: "default"
         val vibrate = intent.getBooleanExtra(TaskFlowScheduler.EXTRA_VIBRATE, true)
@@ -54,13 +54,18 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
                         }
                     }
                     TaskFlowScheduler.TYPE_ALARM -> {
+                        val smartWakeIds = prefs.smartWakeAlarmIdsCsv
+                            .split(",")
+                            .mapNotNull { it.trim().toIntOrNull() }
+                            .toSet()
                         NotificationHelper.showAlarmNotification(
                             context = context,
                             alarmId = id,
                             label = title,
                             soundKey = sound,
                             vibrate = vibrate && prefs.vibrationEnabled,
-                            snoozeMinutes = snoozeMin
+                            snoozeMinutes = snoozeMin,
+                            smartWake = id in smartWakeIds
                         )
                         val alarm = db.alarmDao().getById(id)
                         if (alarm != null && alarm.isEnabled) {

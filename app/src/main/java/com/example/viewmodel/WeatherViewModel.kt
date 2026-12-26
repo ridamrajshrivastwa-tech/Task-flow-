@@ -47,4 +47,21 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 }
         }
     }
+
+    fun loadByCoords(lat: Double, lon: Double, cityLabel: String, stateLabel: String = "Current Location") {
+        currentCity = cityLabel
+        _state.value = WeatherUiState.Loading
+        viewModelScope.launch {
+            repository.fetchWeatherByCoords(lat, lon, cityLabel, stateLabel)
+                .onSuccess { snapshot ->
+                    _state.value = WeatherUiState.Success(snapshot)
+                }
+                .onFailure { err ->
+                    _state.value = WeatherUiState.Error(
+                        message = err.message ?: "Could not load location weather.",
+                        cityName = cityLabel
+                    )
+                }
+        }
+    }
 }
