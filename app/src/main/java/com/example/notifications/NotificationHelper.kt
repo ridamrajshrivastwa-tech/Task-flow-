@@ -5,23 +5,21 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 
 object NotificationHelper {
-    const val CHANNEL_REMINDERS = "taskflow_reminders"
+    const val CHANNEL_REMINDERS = "taskflow_reminders_v2"
     const val CHANNEL_ALARMS = "taskflow_alarms_v2"
-    const val CHANNEL_TIMERS = "taskflow_timers"
+    const val CHANNEL_TIMERS = "taskflow_timers_v2"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
+        // Channels stay silent at OS level so CustomRingtoneHelper plays each item's exact chosen ringtone cleanly
         val reminderChannel = NotificationChannel(
             CHANNEL_REMINDERS,
             context.getString(R.string.channel_reminders_name),
@@ -29,13 +27,7 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_reminders_desc)
             enableVibration(true)
-            setSound(
-                soundUriForKey("default"),
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
+            setSound(null, null)
         }
 
         val alarmChannel = NotificationChannel(
@@ -45,7 +37,6 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_alarms_desc)
             enableVibration(true)
-            // Silence the channel's built-in beep so our full looping alarm ringtone plays cleanly.
             setSound(null, null)
         }
 
@@ -56,13 +47,7 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_timers_desc)
             enableVibration(true)
-            setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
+            setSound(null, null)
         }
 
         manager.createNotificationChannel(reminderChannel)
@@ -70,23 +55,13 @@ object NotificationHelper {
         manager.createNotificationChannel(timerChannel)
     }
 
-    fun soundUriForKey(soundKey: String): Uri {
-        val type = when (soundKey.lowercase()) {
-            "alarm", "bell" -> RingtoneManager.TYPE_ALARM
-            "ring" -> RingtoneManager.TYPE_RINGTONE
-            else -> RingtoneManager.TYPE_NOTIFICATION
-        }
-        return RingtoneManager.getDefaultUri(type)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-    }
-
     fun showReminderNotification(
         context: Context,
         reminderId: Int,
         title: String,
         body: String,
-        soundKey: String,
-        hidePreview: Boolean
+        hidePreview: Boolean,
+        soundKey: String = CustomRingtoneHelper.DEFAULT_REMINDER_SOUND
     ) {
         ensureChannels(context)
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -123,7 +98,9 @@ object NotificationHelper {
         )
 
         val displayTitle = if (hidePreview) "RR REMINDER" else title
-        val displayBody = if (hidePreview) "Open RR REMINDER to view details" else body.ifBlank { "Scheduled reminder" }
+        val displayBody = if (hidePreview) "Open RR REMINDER to view details" else body.ifBlank {
+            "Ringtone: ${CustomRingtoneHelper.displayTitle(soundKey, isAlarm = false)}"
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -131,7 +108,7 @@ object NotificationHelper {
             .setContentText(displayBody)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setSound(CustomRingtoneHelper.uriForSoundKey(context, soundKey))
+            .setSound(null)
             .setAutoCancel(true)
             .setContentIntent(contentPending)
             .addAction(0, "Complete", completePending)
@@ -140,18 +117,15 @@ object NotificationHelper {
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.notify(10_000 + reminderId, notification)
-
-        // Explicitly play custom ringtone or synthesized built-in chime reliably on Android 8+
-        CustomRingtoneHelper.playAlertSound(context, soundKey, isAlarm = false, loop = false)
     }
 
     fun showAlarmNotification(
         context: Context,
         alarmId: Int,
         label: String,
-        soundKey: String,
         vibrate: Boolean,
         snoozeMinutes: Int,
+        soundKey: String = CustomRingtoneHelper.DEFAULT_ALARM_SOUND,
         smartWake: Boolean = false
     ) {
         ensureChannels(context)
@@ -160,6 +134,7 @@ object NotificationHelper {
             putExtra(AlarmRingingActivity.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmRingingActivity.EXTRA_LABEL, label.ifBlank { "RR REMINDER Alarm" })
             putExtra(AlarmRingingActivity.EXTRA_SNOOZE_MIN, snoozeMinutes)
+            putExtra(AlarmRingingActivity.EXTRA_SOUND_KEY, soundKey)
             putExtra(AlarmRingingActivity.EXTRA_SMART_WAKE, smartWake)
         }
         val contentPending = PendingIntent.getActivity(
@@ -193,16 +168,11 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val effectiveSoundKey = if (soundKey.isBlank() || soundKey.equals("default", ignoreCase = true)) {
-            "alarm"
-        } else {
-            soundKey
-        }
-
+        val soundTitle = CustomRingtoneHelper.displayTitle(soundKey, isAlarm = true)
         val builder = NotificationCompat.Builder(context, CHANNEL_ALARMS)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(label.ifBlank { "RR REMINDER Alarm" })
-            .setContentText(if (smartWake) "Smart Wake-up • Tap to open or dismiss" else "Tap to open or dismiss")
+            .setContentText(if (smartWake) "Smart Wake • $soundTitle" else "Ringing: $soundTitle")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setSound(null)
@@ -219,15 +189,6 @@ object NotificationHelper {
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.notify(40_000 + alarmId, builder.build())
-
-        // Play custom device audio file or chosen alarm ringtone directly in a loop until dismissed
-        CustomRingtoneHelper.playAlertSound(
-            context = context,
-            soundKey = effectiveSoundKey,
-            isAlarm = true,
-            loop = true,
-            rampVolume = smartWake
-        )
     }
 
     fun showTimerFinishedNotification(context: Context, title: String, message: String) {
@@ -247,17 +208,16 @@ object NotificationHelper {
             .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setSound(null)
             .setAutoCancel(true)
             .setContentIntent(contentPending)
             .build()
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.notify(90_001, notification)
-        CustomRingtoneHelper.playAlertSound(context, "chime", isAlarm = true, loop = false)
     }
 
     fun cancelNotification(context: Context, notificationId: Int) {
-        CustomRingtoneHelper.stopSound()
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.cancel(notificationId)
     }

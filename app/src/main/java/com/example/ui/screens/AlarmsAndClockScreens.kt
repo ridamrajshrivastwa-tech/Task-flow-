@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.AlarmManager
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -8,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,34 +29,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AlarmOff
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -64,13 +76,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AlarmEntity
+import com.example.data.local.AlarmHistoryEntry
+import com.example.data.local.BedtimeSchedule
+import com.example.data.local.BrahmastraAnalytics
 import com.example.data.local.WorldClockEntity
 import com.example.data.weather.WorldCityCatalog
 import com.example.notifications.CustomRingtoneHelper
@@ -85,18 +103,26 @@ import com.example.ui.theme.IndigoAccent
 import com.example.ui.theme.LavenderAccent
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.taskFlowHeroGradient
 import com.example.util.TimeUtils
 import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.util.TimeZone
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun AlarmsScreen(
     alarms: List<AlarmEntity>,
     smartWakeAlarmIds: Set<Int> = emptySet(),
     use24HourClock: Boolean = false,
+    alarmHistory: List<AlarmHistoryEntry> = emptyList(),
+    bedtimeSchedule: BedtimeSchedule = BedtimeSchedule(),
+    onSaveBedtime: (BedtimeSchedule) -> Unit = {},
+    onClearAlarmHistory: () -> Unit = {},
     onSave: (AlarmEntity) -> Unit,
     onSaveWithSmartWake: ((AlarmEntity, Boolean) -> Unit)? = null,
     onToggle: (AlarmEntity) -> Unit,
@@ -105,7 +131,13 @@ fun AlarmsScreen(
 ) {
     var editing by remember { mutableStateOf<AlarmEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var previewingAlarmId by remember { mutableStateOf<Int?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    DisposableEffect(Unit) {
+        onDispose { CustomRingtoneHelper.stopSound() }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -229,6 +261,146 @@ fun AlarmsScreen(
                 }
             }
 
+            // Bedtime & Wake-Up Schedule Card
+            item {
+                StyledCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(IndigoAccent.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = IndigoAccent, modifier = Modifier.size(20.dp))
+                                }
+                                Column {
+                                    Text("Bedtime & Wake-Up", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    val sleepMins = run {
+                                        val bedTotal = bedtimeSchedule.bedHour * 60 + bedtimeSchedule.bedMinute
+                                        val wakeTotal = bedtimeSchedule.wakeHour * 60 + bedtimeSchedule.wakeMinute
+                                        ((wakeTotal - bedTotal) + 1440) % 1440
+                                    }
+                                    Text(
+                                        "${sleepMins / 60}h ${sleepMins % 60}m sleep window",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = bedtimeSchedule.enabled,
+                                onCheckedChange = { enabled ->
+                                    val next = bedtimeSchedule.copy(enabled = enabled)
+                                    onSaveBedtime(next)
+                                    if (enabled) {
+                                        onSave(
+                                            AlarmEntity(
+                                                label = "Wake-Up (Bedtime Schedule)",
+                                                hour = next.wakeHour,
+                                                minute = next.wakeMinute,
+                                                repeatDaysCsv = "2,3,4,5,6",
+                                                soundKey = next.soundKey
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    TimePickerDialog(context, { _, h, m ->
+                                        onSaveBedtime(bedtimeSchedule.copy(bedHour = h, bedMinute = m))
+                                    }, bedtimeSchedule.bedHour, bedtimeSchedule.bedMinute, use24HourClock).show()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.NightsStay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Bed ${TimeUtils.formatTime(bedtimeSchedule.bedHour, bedtimeSchedule.bedMinute, use24HourClock)}")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    TimePickerDialog(context, { _, h, m ->
+                                        onSaveBedtime(bedtimeSchedule.copy(wakeHour = h, wakeMinute = m))
+                                    }, bedtimeSchedule.wakeHour, bedtimeSchedule.wakeMinute, use24HourClock).show()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.WbSunny, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Wake ${TimeUtils.formatTime(bedtimeSchedule.wakeHour, bedtimeSchedule.wakeMinute, use24HourClock)}")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Alarm History Expandable Card
+            item {
+                StyledCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showHistory = !showHistory }
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Text("Alarm History (${alarmHistory.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            if (showHistory && alarmHistory.isNotEmpty()) {
+                                TextButton(onClick = onClearAlarmHistory) { Text("Clear") }
+                            } else {
+                                Text(if (showHistory) "Hide" else "View", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        if (showHistory) {
+                            if (alarmHistory.isEmpty()) {
+                                Text(
+                                    "Recent triggered, snoozed, and dismissed alarms appear here automatically.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                alarmHistory.take(10).forEach { entry ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(entry.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                            Text(TimeUtils.formatShortDateTime(entry.timestampMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        AccentBadge(
+                                            entry.event,
+                                            when {
+                                                entry.event.startsWith("Dismissed") -> SuccessEmerald
+                                                entry.event.startsWith("Snoozed") -> WarningAmber
+                                                else -> ElectricBlue
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (needsExactAlarmPermission) {
                 item {
                     StyledCard(
@@ -271,16 +443,13 @@ fun AlarmsScreen(
                     EmptyStateCard(
                         icon = Icons.Rounded.Alarm,
                         title = "No alarms set",
-                        subtitle = "Create custom repeating alarms with mobile ringtones, snooze, and vibration.",
+                        subtitle = "Create custom repeating alarms with snooze and vibration.",
                         buttonLabel = "Add Alarm",
                         onButtonClick = { editing = null; showEditor = true }
                     )
                 }
             } else {
                 items(alarms, key = { it.id }) { alarm ->
-                    val soundLabel = remember(alarm.soundKey) {
-                        CustomRingtoneHelper.labelFor(context, alarm.soundKey)
-                    }
                     val repeatSet = remember(alarm.repeatDaysCsv) {
                         alarm.repeatDaysCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
                     }
@@ -374,15 +543,37 @@ fun AlarmsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                    AccentBadge(soundLabel, MaterialTheme.colorScheme.primary, icon = Icons.Rounded.MusicNote)
-                                    AccentBadge("${alarm.snoozeMinutes}m", IndigoAccent, icon = Icons.Rounded.Snooze)
+                                    AccentBadge(
+                                        CustomRingtoneHelper.displayTitle(alarm.soundKey, isAlarm = true),
+                                        ElectricBlue,
+                                        icon = Icons.Rounded.MusicNote
+                                    )
                                     if (isSmartWake) {
-                                        AccentBadge("Smart Wake", Color(0xFF7C3AED), icon = Icons.Rounded.WbTwilight)
-                                    } else if (alarm.vibrateEnabled) {
-                                        AccentBadge("Vib", Color(0xFF0D9488), icon = Icons.Rounded.Vibration)
+                                        AccentBadge("Smart Wake", Color(0xFF7C3AED))
+                                    } else {
+                                        AccentBadge("${alarm.snoozeMinutes}m", IndigoAccent, icon = Icons.Rounded.Snooze)
                                     }
                                 }
                                 Row {
+                                    val isPreviewing = previewingAlarmId == alarm.id
+                                    IconButton(onClick = {
+                                        if (isPreviewing) {
+                                            CustomRingtoneHelper.stopSound()
+                                            previewingAlarmId = null
+                                        } else {
+                                            previewingAlarmId = alarm.id
+                                            CustomRingtoneHelper.playPreview(context, alarm.soundKey, isAlarm = true) {
+                                                previewingAlarmId = null
+                                            }
+                                        }
+                                    }) {
+                                        Icon(
+                                            imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (isPreviewing) "Stop preview" else "Preview alarm ringtone",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                     IconButton(onClick = { editing = alarm; showEditor = true }) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit alarm", modifier = Modifier.size(19.dp))
                                     }
@@ -470,11 +661,15 @@ fun WorldClockScreen(
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showAnalogFace by remember { mutableStateOf(false) }
+    var showDiffCalculator by remember { mutableStateOf(false) }
+    var compareFromZone by remember { mutableStateOf("Asia/Kolkata") }
+    var compareToZone by remember { mutableStateOf("Europe/London") }
 
     LaunchedEffect(Unit) {
         while (true) {
             nowMillis = System.currentTimeMillis()
-            delay(10_000L)
+            delay(1_000L)
         }
     }
 
@@ -491,6 +686,13 @@ fun WorldClockScreen(
             subtitle = "${clocks.size} saved global time zones",
             onBack = onBack,
             actions = {
+                IconButton(onClick = { showAnalogFace = !showAnalogFace }) {
+                    Icon(
+                        Icons.Rounded.AccessTime,
+                        contentDescription = "Toggle analog clock",
+                        tint = if (showAnalogFace) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Surface(
                     onClick = { onToggle24Hour(!use24HourClock) },
                     shape = RoundedCornerShape(12.dp),
@@ -521,7 +723,7 @@ fun WorldClockScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Local Reference Time Hero Card
+            // Local Reference Time Hero Card (Digital + Optional Analog Face)
             item {
                 GradientHeroCard(
                     colors = if (localIsDay) taskFlowHeroGradient()
@@ -532,7 +734,7 @@ fun WorldClockScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Surface(color = Color.White.copy(alpha = 0.16f), shape = CircleShape) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -545,7 +747,7 @@ fun WorldClockScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
-                                    Text("Local Time", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                    Text("India Standard Time", style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -561,6 +763,80 @@ fun WorldClockScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.85f)
                             )
+                        }
+                        if (showAnalogFace) {
+                            AnalogClockFace(
+                                timeZoneId = localTzName,
+                                nowMillis = nowMillis,
+                                modifier = Modifier.size(96.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Time Difference Calculator Card
+            item {
+                val allZoneOptions = remember(clocks) {
+                    (listOf("New Delhi" to "Asia/Kolkata") +
+                        clocks.map { it.city to it.timeZoneId } +
+                        WorldCityCatalog.cities.map { it.city to it.timeZoneId }).distinctBy { it.second }
+                }
+                val fromLabel = allZoneOptions.firstOrNull { it.second == compareFromZone }?.first ?: compareFromZone
+                val toLabel = allZoneOptions.firstOrNull { it.second == compareToZone }?.first ?: compareToZone
+                val diffText = remember(compareFromZone, compareToZone, nowMillis) {
+                    BrahmastraAnalytics.timeDifferenceBetweenZones(compareFromZone, compareToZone, nowMillis)
+                }
+                val fromTime = TimeUtils.worldClockInfo(compareFromZone, nowMillis, use24HourClock).timeText
+                val toTime = TimeUtils.worldClockInfo(compareToZone, nowMillis, use24HourClock).timeText
+
+                StyledCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text("Time Difference Calculator", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = { showDiffCalculator = !showDiffCalculator }) {
+                                Text(if (showDiffCalculator) "Done" else "Change")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(fromLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(fromTime, fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            }
+                            AccentBadge(diffText, ElectricBlue)
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(toLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(toTime, fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        if (showDiffCalculator) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                val quickZones = listOf(
+                                    "IST" to "Asia/Kolkata",
+                                    "London" to "Europe/London",
+                                    "Dubai" to "Asia/Dubai",
+                                    "Tokyo" to "Asia/Tokyo",
+                                    "NYC" to "America/New_York"
+                                )
+                                quickZones.forEach { (lbl, tz) ->
+                                    FilterChip(
+                                        selected = compareToZone == tz,
+                                        onClick = { compareToZone = tz },
+                                        label = { Text(lbl, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -714,5 +990,67 @@ fun WorldClockScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AnalogClockFace(
+    timeZoneId: String,
+    nowMillis: Long,
+    modifier: Modifier = Modifier
+) {
+    val cal = remember(timeZoneId, nowMillis) {
+        Calendar.getInstance(TimeZone.getTimeZone(timeZoneId)).apply { timeInMillis = nowMillis }
+    }
+    val hour = cal.get(Calendar.HOUR)
+    val minute = cal.get(Calendar.MINUTE)
+    val second = cal.get(Calendar.SECOND)
+
+    Canvas(modifier = modifier) {
+        val radius = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        drawCircle(color = Color.White.copy(alpha = 0.16f), radius = radius, center = center)
+        drawCircle(color = Color.White.copy(alpha = 0.55f), radius = radius, center = center, style = Stroke(2.dp.toPx()))
+
+        for (i in 0 until 12) {
+            val ang = (i * 30.0 - 90.0) * (PI / 180.0)
+            val rIn = radius * 0.80f
+            val rOut = radius * 0.92f
+            drawLine(
+                color = Color.White.copy(alpha = 0.8f),
+                start = Offset(center.x + (rIn * cos(ang)).toFloat(), center.y + (rIn * sin(ang)).toFloat()),
+                end = Offset(center.x + (rOut * cos(ang)).toFloat(), center.y + (rOut * sin(ang)).toFloat()),
+                strokeWidth = if (i % 3 == 0) 2.5.dp.toPx() else 1.2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+
+        val hourAngle = ((hour + minute / 60.0) * 30.0 - 90.0) * (PI / 180.0)
+        val minAngle = ((minute + second / 60.0) * 6.0 - 90.0) * (PI / 180.0)
+        val secAngle = (second * 6.0 - 90.0) * (PI / 180.0)
+
+        drawLine(
+            color = Color.White,
+            start = center,
+            end = Offset(center.x + (radius * 0.48f * cos(hourAngle)).toFloat(), center.y + (radius * 0.48f * sin(hourAngle)).toFloat()),
+            strokeWidth = 3.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color.White,
+            start = center,
+            end = Offset(center.x + (radius * 0.70f * cos(minAngle)).toFloat(), center.y + (radius * 0.70f * sin(minAngle)).toFloat()),
+            strokeWidth = 2.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color(0xFFFDE68A),
+            start = center,
+            end = Offset(center.x + (radius * 0.78f * cos(secAngle)).toFloat(), center.y + (radius * 0.78f * sin(secAngle)).toFloat()),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = Color.White, radius = 3.5.dp.toPx(), center = center)
     }
 }

@@ -31,19 +31,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.runtime.DisposableEffect
-import com.example.audio.MeditationAudioPlayer
-import com.example.audio.MeditationSound
+import com.example.data.local.CustomMultiTimer
+import com.example.notifications.CustomRingtoneHelper
 import com.example.ui.components.AnimatedProgressRing
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +79,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -115,10 +120,25 @@ fun TimerStopwatchScreen(
     onLapStopwatch: () -> Unit,
     onResetStopwatch: () -> Unit,
     onBack: () -> Unit,
-    initialTab: String = "TIMER"
+    initialTab: String = "TIMER",
+    multiTimers: List<CustomMultiTimer> = emptyList(),
+    onSetTimerSound: (String) -> Unit = {},
+    onToggleTimerRepeat: () -> Unit = {},
+    onAddMultiTimer: (String, Long, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onToggleMultiTimer: (String) -> Unit = {},
+    onResetMultiTimer: (String) -> Unit = {},
+    onDeleteMultiTimer: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
     var showCustomDialog by remember { mutableStateOf(false) }
+    var showSoundDialog by remember { mutableStateOf(false) }
+    var showAddMultiDialog by remember { mutableStateOf(false) }
+    var previewingSound by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { CustomRingtoneHelper.stopSound() }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubScreenTopBar(
@@ -132,7 +152,7 @@ fun TimerStopwatchScreen(
                 selectedKey = tab,
                 onSelect = { tab = it }
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
             if (tab == "TIMER") {
                 val rawProgress = if (timerState.totalSeconds == 0L) 0f
@@ -143,149 +163,247 @@ fun TimerStopwatchScreen(
                     label = "timerArc"
                 )
 
-                // Large Modern Circular Countdown Clock with subtle dial ticks
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(280.dp),
-                    contentAlignment = Alignment.Center
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val trackColor = MaterialTheme.colorScheme.outlineVariant
-                    val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(258.dp)
-                    ) {}
-                    Canvas(modifier = Modifier.size(236.dp)) {
-                        val radius = size.minDimension / 2f
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        // Subtle 60-second dial ticks
-                        for (i in 0 until 60) {
-                            val angle = (i * 6.0 - 90.0) * (PI / 180.0)
-                            val major = i % 5 == 0
-                            val rOuter = radius - 4.dp.toPx()
-                            val rInner = rOuter - (if (major) 10.dp.toPx() else 5.dp.toPx())
-                            drawLine(
-                                color = tickColor,
-                                start = Offset(center.x + (rInner * cos(angle)).toFloat(), center.y + (rInner * sin(angle)).toFloat()),
-                                end = Offset(center.x + (rOuter * cos(angle)).toFloat(), center.y + (rOuter * sin(angle)).toFloat()),
-                                strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
-                        }
-                        val arcPad = 18.dp.toPx()
-                        val arcSize = size.copy(width = size.width - arcPad * 2, height = size.height - arcPad * 2)
-                        drawArc(
-                            color = trackColor,
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(arcPad, arcPad),
-                            size = arcSize,
-                            style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                if (timerState.isFinished) listOf(SuccessEmerald, Color(0xFF34D399), SuccessEmerald)
-                                else listOf(RoyalBlue, ElectricBlue, SkyBlue, RoyalBlue)
-                            ),
-                            startAngle = -90f,
-                            sweepAngle = 360f * animatedProgress,
-                            useCenter = false,
-                            topLeft = Offset(arcPad, arcPad),
-                            size = arcSize,
-                            style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = TimeUtils.formatDurationHms(timerState.remainingSeconds),
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 40.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        AccentBadge(
-                            text = if (timerState.isFinished) "Time's Up!" else if (timerState.isRunning) "Counting down" else timerState.label,
-                            tint = if (timerState.isFinished) SuccessEmerald else ElectricBlue
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                // Preset Duration Pills
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(5 to "5m", 10 to "10m", 20 to "20m", 30 to "30m").forEach { (mins, label) ->
-                        val active = timerState.totalSeconds == mins * 60L
-                        Surface(
-                            onClick = { onSetTimer(mins * 60L, "$mins min Timer") },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(250.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            val trackColor = MaterialTheme.colorScheme.outlineVariant
+                            val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 6.dp,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(238.dp)
+                            ) {}
+                            Canvas(modifier = Modifier.size(218.dp)) {
+                                val radius = size.minDimension / 2f
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                for (i in 0 until 60) {
+                                    val angle = (i * 6.0 - 90.0) * (PI / 180.0)
+                                    val major = i % 5 == 0
+                                    val rOuter = radius - 4.dp.toPx()
+                                    val rInner = rOuter - (if (major) 10.dp.toPx() else 5.dp.toPx())
+                                    drawLine(
+                                        color = tickColor,
+                                        start = Offset(center.x + (rInner * cos(angle)).toFloat(), center.y + (rInner * sin(angle)).toFloat()),
+                                        end = Offset(center.x + (rOuter * cos(angle)).toFloat(), center.y + (rOuter * sin(angle)).toFloat()),
+                                        strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                                val arcPad = 16.dp.toPx()
+                                val arcSize = size.copy(width = size.width - arcPad * 2, height = size.height - arcPad * 2)
+                                drawArc(
+                                    color = trackColor,
+                                    startAngle = 0f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    topLeft = Offset(arcPad, arcPad),
+                                    size = arcSize,
+                                    style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                                drawArc(
+                                    brush = Brush.sweepGradient(
+                                        if (timerState.isFinished) listOf(SuccessEmerald, Color(0xFF34D399), SuccessEmerald)
+                                        else listOf(RoyalBlue, ElectricBlue, SkyBlue, RoyalBlue)
+                                    ),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * animatedProgress,
+                                    useCenter = false,
+                                    topLeft = Offset(arcPad, arcPad),
+                                    size = arcSize,
+                                    style = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    label,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = TimeUtils.formatDurationHms(timerState.remainingSeconds),
+                                    fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    fontSize = 36.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                AccentBadge(
+                                    text = if (timerState.isFinished) "Time's Up!" else if (timerState.isRunning) (if (timerState.repeat) "Looping" else "Counting down") else timerState.label,
+                                    tint = if (timerState.isFinished) SuccessEmerald else ElectricBlue
                                 )
                             }
                         }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { showCustomDialog = true },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Custom Duration")
-                }
 
-                Spacer(Modifier.height(22.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        onClick = onResetTimer,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Reset timer", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(5 to "5m", 10 to "10m", 20 to "20m", 30 to "30m").forEach { (mins, label) ->
+                                val active = timerState.totalSeconds == mins * 60L
+                                Surface(
+                                    onClick = { onSetTimer(mins * 60L, "$mins min Timer") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                ) {
+                                    Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                    Surface(
-                        onClick = onToggleTimer,
-                        shape = CircleShape,
-                        color = if (timerState.isRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.size(84.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (timerState.isRunning) "Pause timer" else "Start timer",
-                                tint = Color.White,
-                                modifier = Modifier.size(40.dp)
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showCustomDialog = true },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Custom", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { showSoundDialog = true },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sound", maxLines = 1)
+                            }
+                            FilterChip(
+                                selected = timerState.repeat,
+                                onClick = onToggleTimerRepeat,
+                                leadingIcon = { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Repeat") }
                             )
                         }
                     }
-                    Spacer(Modifier.size(64.dp))
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = onResetTimer,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier.size(58.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Reset timer", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
+                                }
+                            }
+                            Surface(
+                                onClick = onToggleTimer,
+                                shape = CircleShape,
+                                color = if (timerState.isRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.size(76.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (timerState.isRunning) "Pause timer" else "Start timer",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.size(58.dp))
+                        }
+                    }
+
+                    // Multiple Custom Timers Section
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Multi-Timers (${multiTimers.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                onClick = { showAddMultiDialog = true },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Add Timer")
+                            }
+                        }
+                    }
+
+                    if (multiTimers.isEmpty()) {
+                        item {
+                            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    "Create extra independent timers (e.g., Tea 3m, Workout 45s, Laundry 35m).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(multiTimers, key = { it.id }) { mt ->
+                            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(mt.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            TimeUtils.formatDurationHms(mt.remainingSeconds),
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = if (mt.isFinished) SuccessEmerald else MaterialTheme.colorScheme.primary
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (mt.repeat) AccentBadge("Repeat", ElectricBlue)
+                                            if (mt.isFinished) AccentBadge("Done!", SuccessEmerald)
+                                        }
+                                    }
+                                    IconButton(onClick = { onToggleMultiTimer(mt.id) }) {
+                                        Icon(
+                                            if (mt.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Start or pause ${mt.label}",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(onClick = { onResetMultiTimer(mt.id) }) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = "Reset ${mt.label}")
+                                    }
+                                    IconButton(onClick = { onDeleteMultiTimer(mt.id) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete ${mt.label}", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 // Professional Precision Stopwatch View
@@ -433,6 +551,103 @@ fun TimerStopwatchScreen(
             dismissButton = { TextButton(onClick = { showCustomDialog = false }) { Text("Cancel") } }
         )
     }
+
+    if (showSoundDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                CustomRingtoneHelper.stopSound()
+                previewingSound = null
+                showSoundDialog = false
+            },
+            title = { Text("Timer Sound", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (CustomRingtoneHelper.REMINDER_SOUNDS + CustomRingtoneHelper.ALARM_SOUNDS).forEach { opt ->
+                        val selected = timerState.soundKey == opt.key
+                        val playing = previewingSound == opt.key
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.fillMaxWidth().clickable { onSetTimerSound(opt.key) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(opt.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(opt.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = {
+                                    if (playing) {
+                                        CustomRingtoneHelper.stopSound()
+                                        previewingSound = null
+                                    } else {
+                                        previewingSound = opt.key
+                                        CustomRingtoneHelper.playPreview(context, opt.key, isAlarm = opt in CustomRingtoneHelper.ALARM_SOUNDS) {
+                                            previewingSound = null
+                                        }
+                                    }
+                                }) {
+                                    Icon(if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Preview sound", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    CustomRingtoneHelper.stopSound()
+                    previewingSound = null
+                    showSoundDialog = false
+                }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showAddMultiDialog) {
+        var labelText by remember { mutableStateOf("") }
+        var minsText by remember { mutableStateOf("5") }
+        var repeatChecked by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showAddMultiDialog = false },
+            title = { Text("Add Custom Timer", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = labelText,
+                        onValueChange = { labelText = it },
+                        label = { Text("Label (e.g. Tea, Stretch)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = minsText,
+                        onValueChange = { minsText = it.filter { c -> c.isDigit() } },
+                        label = { Text("Minutes (1–240)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    FilterChip(
+                        selected = repeatChecked,
+                        onClick = { repeatChecked = !repeatChecked },
+                        leadingIcon = { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Repeat automatically") }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val m = minsText.toLongOrNull()?.coerceIn(1, 240) ?: 5L
+                    onAddMultiTimer(labelText.ifBlank { "$m min Timer" }, m * 60L, timerState.soundKey, repeatChecked)
+                    showAddMultiDialog = false
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { showAddMultiDialog = false }) { Text("Cancel") } }
+        )
+    }
 }
 
 private data class FocusTheme(
@@ -464,24 +679,7 @@ fun FocusModeScreen(
     var showTargetDialog by remember { mutableStateOf(false) }
     var themeIndex by remember { mutableIntStateOf(0) }
     var distractionFree by remember { mutableStateOf(false) }
-    var selectedAmbient by remember { mutableStateOf("OFF") }
-    val ambientPlayer = remember { MeditationAudioPlayer() }
     val activeTheme = FOCUS_THEMES[themeIndex]
-
-    DisposableEffect(Unit) {
-        onDispose { ambientPlayer.stop() }
-    }
-
-    fun selectAmbient(key: String) {
-        selectedAmbient = key
-        when (key) {
-            "RAIN" -> ambientPlayer.startBuiltIn(MeditationSound.RAIN, 0.55f)
-            "FOREST" -> ambientPlayer.startBuiltIn(MeditationSound.FOREST, 0.55f)
-            "WATERFALL" -> ambientPlayer.startBuiltIn(MeditationSound.WATERFALL, 0.45f)
-            "MUSIC" -> ambientPlayer.startBuiltIn(MeditationSound.INSTRUMENTAL, 0.55f)
-            else -> ambientPlayer.stop()
-        }
-    }
 
     val todayKey = remember { TimeUtils.todayDateKey() }
     val todayMinutes = remember(sessions, todayKey) {
@@ -587,23 +785,7 @@ fun FocusModeScreen(
                 }
             }
 
-            // Ambient Audio Bar
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    listOf("OFF" to "Quiet", "RAIN" to "Rain", "WATERFALL" to "White Noise", "FOREST" to "Nature", "MUSIC" to "Study Music").forEach { (k, label) ->
-                        FilterChip(
-                            selected = selectedAmbient == k,
-                            onClick = { selectAmbient(k) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
+
 
             // Relaxing Theme Selector
             item {

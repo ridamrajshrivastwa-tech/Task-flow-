@@ -15,7 +15,7 @@ data class ReminderEntity(
     val recurrence: String = "NONE", // NONE, DAILY, WEEKLY, MONTHLY, YEARLY
     val priority: String = "MEDIUM", // LOW, MEDIUM, HIGH
     val category: String = "Personal",
-    val soundKey: String = "default",
+    val soundKey: String = "",
     val isCompleted: Boolean = false,
     val completedAtMillis: Long? = null,
     val snoozedUntilMillis: Long? = null,
@@ -46,7 +46,7 @@ data class AlarmEntity(
     val hour: Int,
     val minute: Int,
     val repeatDaysCsv: String = "", // Calendar.SUNDAY=1 .. Calendar.SATURDAY=7
-    val soundKey: String = "alarm",
+    val soundKey: String = "",
     val vibrateEnabled: Boolean = true,
     val snoozeMinutes: Int = 5,
     val isEnabled: Boolean = true,

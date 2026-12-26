@@ -1,8 +1,15 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.AlarmManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Schedule
@@ -46,10 +52,14 @@ import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +73,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +137,10 @@ fun ProfileAndSettingsScreen(
     onSetLanguage: (String) -> Unit,
     onSetPrivacyHide: (Boolean) -> Unit,
     onSetUse24HourClock: (Boolean) -> Unit = {},
-    onSetHeyReminderEnabled: (Boolean) -> Unit = {}
+    onSetHeyReminderEnabled: (Boolean) -> Unit = {},
+    onSetDefaultAlarmSound: (String) -> Unit = {},
+    onSetDefaultTimerSound: (String) -> Unit = {},
+    onSetDefaultTimerMinutes: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -140,8 +154,16 @@ fun ProfileAndSettingsScreen(
 
     var showNameDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
-    var showSoundDialog by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
+    var showSoundDialog by remember { mutableStateOf(false) }
+    var showAlarmSoundDialog by remember { mutableStateOf(false) }
+    var showTimerDefaultsDialog by remember { mutableStateOf(false) }
+    var showPermissionsDialog by remember { mutableStateOf(false) }
+    var previewingKey by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { CustomRingtoneHelper.stopSound() }
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -416,7 +438,7 @@ fun ProfileAndSettingsScreen(
                 Column {
                     SettingsNavRow(
                         title = "Meditation Sanctuary",
-                        subtitle = "8-track sound mixer, breathing & timer",
+                        subtitle = "4 calm tracks, real sound effects & breathing",
                         icon = Icons.Rounded.Spa,
                         accent = BlossomPink
                     ) { onNavigate(TaskFlowRoutes.MEDITATION) }
@@ -464,12 +486,33 @@ fun ProfileAndSettingsScreen(
                 Column {
                     SettingsSwitchRow(
                         title = "Notifications",
-                        subtitle = "Enable reminder & timer alerts",
+                        subtitle = "Enable reminder, alarm & timer alerts",
                         icon = Icons.Rounded.Notifications,
                         accent = ElectricBlue,
                         checked = prefs.notificationsEnabled,
                         onChange = onSetNotifications
                     )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Default Reminder Ringtone",
+                        subtitle = CustomRingtoneHelper.displayTitle(prefs.defaultSoundKey, isAlarm = false),
+                        icon = Icons.Rounded.MusicNote,
+                        accent = VioletAccent
+                    ) { showSoundDialog = true }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Default Alarm Ringtone",
+                        subtitle = CustomRingtoneHelper.displayTitle(prefs.defaultAlarmSoundKey, isAlarm = true),
+                        icon = Icons.Rounded.Alarm,
+                        accent = RoseAccent
+                    ) { showAlarmSoundDialog = true }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "Default Timer Sound & Duration",
+                        subtitle = "${prefs.defaultTimerMinutes} min • ${CustomRingtoneHelper.displayTitle(prefs.defaultTimerSoundKey, isAlarm = false)}",
+                        icon = Icons.Rounded.Timer,
+                        accent = SkyBlue
+                    ) { showTimerDefaultsDialog = true }
                     SettingsDivider()
                     SettingsSwitchRow(
                         title = "Vibration",
@@ -479,13 +522,6 @@ fun ProfileAndSettingsScreen(
                         checked = prefs.vibrationEnabled,
                         onChange = onSetVibration
                     )
-                    SettingsDivider()
-                    SettingsNavRow(
-                        title = "Default Sound",
-                        subtitle = CustomRingtoneHelper.labelFor(context, prefs.defaultSoundKey),
-                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                        accent = RoseAccent
-                    ) { showSoundDialog = true }
                     SettingsDivider()
                     SettingsNavRow(
                         title = "App Language",
@@ -502,14 +538,23 @@ fun ProfileAndSettingsScreen(
             SettingsCategoryLabel("Privacy")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsSwitchRow(
-                    title = "Privacy Mode",
-                    subtitle = "Hide reminder text on lock screen",
-                    icon = Icons.Rounded.PrivacyTip,
-                    accent = VioletAccent,
-                    checked = prefs.privacyHidePreviews,
-                    onChange = onSetPrivacyHide
-                )
+                Column {
+                    SettingsSwitchRow(
+                        title = "Privacy Mode",
+                        subtitle = "Hide reminder text on lock screen",
+                        icon = Icons.Rounded.PrivacyTip,
+                        accent = VioletAccent,
+                        checked = prefs.privacyHidePreviews,
+                        onChange = onSetPrivacyHide
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "App Permissions Overview",
+                        subtitle = "Notifications, Exact Alarms, Mic & Location",
+                        icon = Icons.Rounded.Security,
+                        accent = TealAccent
+                    ) { showPermissionsDialog = true }
+                }
             }
         }
 
@@ -553,98 +598,7 @@ fun ProfileAndSettingsScreen(
         )
     }
 
-    if (showSoundDialog) {
-        val audioPicker = rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
-                val persisted = CustomRingtoneHelper.importAndPersistCustomAudio(
-                    context = context,
-                    uri = uri,
-                    subDir = "alarm_audio"
-                )
-                onSetSoundKey(persisted)
-                showSoundDialog = false
-            }
-        }
-        AlertDialog(
-            onDismissRequest = {
-                CustomRingtoneHelper.stopSound()
-                showSoundDialog = false
-            },
-            icon = { Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Default Notification Sound", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(
-                        "default" to "Default Notification",
-                        "alarm" to "Classic Alarm",
-                        "gentle_dawn" to "Gentle Dawn",
-                        "chime" to "Soft Chime",
-                        "bell" to "Alarm Bell",
-                        "ring" to "Classic Ring"
-                    ).forEach { (k, label) ->
-                        val selected = prefs.defaultSoundKey == k
-                        val previewAsAlarm = k in setOf("alarm", "bell", "ring", "gentle_dawn")
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSetSoundKey(k)
-                                    CustomRingtoneHelper.playPreview(context, k, isAlarm = previewAsAlarm)
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                IconButton(
-                                    onClick = { CustomRingtoneHelper.playPreview(context, k, isAlarm = previewAsAlarm) }
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = "Preview $label",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                if (selected) {
-                                    Icon(
-                                        Icons.Rounded.CheckCircle,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 6.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    Button(
-                        onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Choose Ringtone from Files")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    CustomRingtoneHelper.stopSound()
-                    showSoundDialog = false
-                }) { Text("Close") }
-            }
-        )
-    }
+
 
     if (showLangDialog) {
         AlertDialog(
@@ -684,6 +638,268 @@ fun ProfileAndSettingsScreen(
         )
     }
 
+    if (showSoundDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                CustomRingtoneHelper.stopSound()
+                previewingKey = null
+                showSoundDialog = false
+            },
+            title = { Text("Default Reminder Ringtone", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CustomRingtoneHelper.REMINDER_SOUNDS.forEach { opt ->
+                        val selected = CustomRingtoneHelper.resolveSound(prefs.defaultSoundKey, isAlarm = false).key == opt.key
+                        val playing = previewingKey == opt.key
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetSoundKey(opt.key) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(opt.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(opt.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (playing) {
+                                            CustomRingtoneHelper.stopSound()
+                                            previewingKey = null
+                                        } else {
+                                            previewingKey = opt.key
+                                            CustomRingtoneHelper.playPreview(context, opt.key, isAlarm = false) {
+                                                previewingKey = null
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (playing) "Stop preview" else "Preview ${opt.title}",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    CustomRingtoneHelper.stopSound()
+                    previewingKey = null
+                    showSoundDialog = false
+                }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showAlarmSoundDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                CustomRingtoneHelper.stopSound()
+                previewingKey = null
+                showAlarmSoundDialog = false
+            },
+            title = { Text("Default Alarm Ringtone", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CustomRingtoneHelper.ALARM_SOUNDS.forEach { opt ->
+                        val selected = CustomRingtoneHelper.resolveSound(prefs.defaultAlarmSoundKey, isAlarm = true).key == opt.key
+                        val playing = previewingKey == opt.key
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetDefaultAlarmSound(opt.key) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(opt.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(opt.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (playing) {
+                                            CustomRingtoneHelper.stopSound()
+                                            previewingKey = null
+                                        } else {
+                                            previewingKey = opt.key
+                                            CustomRingtoneHelper.playPreview(context, opt.key, isAlarm = true) {
+                                                previewingKey = null
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (playing) "Stop preview" else "Preview ${opt.title}",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    CustomRingtoneHelper.stopSound()
+                    previewingKey = null
+                    showAlarmSoundDialog = false
+                }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showTimerDefaultsDialog) {
+        val timerOptions = remember { CustomRingtoneHelper.REMINDER_SOUNDS + CustomRingtoneHelper.ALARM_SOUNDS }
+        AlertDialog(
+            onDismissRequest = {
+                CustomRingtoneHelper.stopSound()
+                previewingKey = null
+                showTimerDefaultsDialog = false
+            },
+            title = { Text("Timer Defaults", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Default Duration", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(5, 10, 15, 25, 45).forEach { mins ->
+                            val selected = prefs.defaultTimerMinutes == mins
+                            Surface(
+                                onClick = { onSetDefaultTimerMinutes(mins) },
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    "${mins}m",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text("Default Timer Tone", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    timerOptions.forEach { opt ->
+                        val selected = prefs.defaultTimerSoundKey == opt.key
+                        val playing = previewingKey == opt.key
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSetDefaultTimerSound(opt.key) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(opt.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                IconButton(
+                                    onClick = {
+                                        if (playing) {
+                                            CustomRingtoneHelper.stopSound()
+                                            previewingKey = null
+                                        } else {
+                                            previewingKey = opt.key
+                                            CustomRingtoneHelper.playPreview(context, opt.key, isAlarm = opt.isAlarm) {
+                                                previewingKey = null
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = "Preview",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    CustomRingtoneHelper.stopSound()
+                    previewingKey = null
+                    showTimerDefaultsDialog = false
+                }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showPermissionsDialog) {
+        val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+        val exactOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.canScheduleExactAlarms() == true
+        } else true
+        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val locOk = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+        AlertDialog(
+            onDismissRequest = { showPermissionsDialog = false },
+            title = { Text("App Permissions Status", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Notifications" to notifOk,
+                        "Exact Alarms" to exactOk,
+                        "Microphone (Voice AI / Notes)" to micOk,
+                        "Location (Live Weather)" to locOk
+                    ).forEach { (label, granted) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = if (granted) "Allowed" else "Off",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (granted) SuccessEmerald else WarningAmber
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Note: Android restricts always-on background microphone wake-word listening for privacy. \"Hey Reminder\" activates inside RR AI voice mode.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                    runCatching { context.startActivity(intent) }
+                    showPermissionsDialog = false
+                }) { Text("Open App Settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionsDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
@@ -691,7 +907,7 @@ fun ProfileAndSettingsScreen(
             title = { Text("RR REMINDER", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Your Smart Life Assistant\n\nVersion 2.0.0\nAll-in-one smart productivity & wellness suite with customizable My Day, Theme Studio, Smart Wake-up Alarms, 8-track Meditation Sound Mixer, GPS Weather with Alerts, Reminders, Tasks, Calendar, Notes with PIN Lock & Smart Summary, World Clock, Timer, Stopwatch, Habit Tracker, Focus Room, Search, Home Screen Widgets, and RR AI assistant.",
+                    "Your Smart Life Assistant\n\nVersion 2.0.0\nAll-in-one smart productivity & wellness suite with customizable My Day, Daily Productivity Score, Theme Studio, Alarms with Bedtime Schedule, History & Smart Wake, Meditation Sound Mixer & Real SFX, GPS Weather with Alerts, Reminders, Smart Tasks with Subtasks & History, Calendar, Notes with Voice Dictation, PDF Export & PIN Lock, World Clock with Analog Face & Diff Calculator, Multi-Timers, Stopwatch, Habit Tracker with Charts, Focus Room, Search, Home Screen Widgets, and Voice-enabled RR AI assistant.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

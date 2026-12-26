@@ -48,7 +48,17 @@ data class UserPreferences(
     val privateNotePin: String = "",
     val lockedNoteIdsCsv: String = "",
     val reminderMetaJson: String = "{}",
-    val heyReminderEnabled: Boolean = true
+    val heyReminderEnabled: Boolean = true,
+    // Brahmastra Edition zero-migration metadata
+    val taskMetaJson: String = "{}",
+    val noteMetaJson: String = "{}",
+    val habitMetaJson: String = "{}",
+    val alarmHistoryJson: String = "[]",
+    val bedtimeScheduleJson: String = "{}",
+    val defaultAlarmSoundKey: String = "alarm_seven_am_breakthrough",
+    val defaultTimerSoundKey: String = "reminder_rapid_beep",
+    val defaultTimerMinutes: Int = 20,
+    val multiTimersJson: String = "[]"
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -86,6 +96,15 @@ class UserPreferencesRepository(private val context: Context) {
         val LOCKED_NOTE_IDS = stringPreferencesKey("locked_note_ids_csv")
         val REMINDER_META = stringPreferencesKey("reminder_meta_json")
         val HEY_REMINDER_ENABLED = booleanPreferencesKey("hey_reminder_enabled")
+        val TASK_META = stringPreferencesKey("task_meta_json")
+        val NOTE_META = stringPreferencesKey("note_meta_json")
+        val HABIT_META = stringPreferencesKey("habit_meta_json")
+        val ALARM_HISTORY = stringPreferencesKey("alarm_history_json")
+        val BEDTIME_SCHEDULE = stringPreferencesKey("bedtime_schedule_json")
+        val DEFAULT_ALARM_SOUND = stringPreferencesKey("default_alarm_sound_key")
+        val DEFAULT_TIMER_SOUND = stringPreferencesKey("default_timer_sound_key")
+        val DEFAULT_TIMER_MIN = intPreferencesKey("default_timer_minutes")
+        val MULTI_TIMERS = stringPreferencesKey("multi_timers_json")
     }
 
     val preferences: Flow<UserPreferences> = context.taskFlowDataStore.data.map { prefs ->
@@ -123,7 +142,16 @@ class UserPreferencesRepository(private val context: Context) {
             privateNotePin = prefs[Keys.PRIVATE_NOTE_PIN] ?: "",
             lockedNoteIdsCsv = prefs[Keys.LOCKED_NOTE_IDS] ?: "",
             reminderMetaJson = prefs[Keys.REMINDER_META] ?: "{}",
-            heyReminderEnabled = prefs[Keys.HEY_REMINDER_ENABLED] ?: true
+            heyReminderEnabled = prefs[Keys.HEY_REMINDER_ENABLED] ?: true,
+            taskMetaJson = prefs[Keys.TASK_META] ?: "{}",
+            noteMetaJson = prefs[Keys.NOTE_META] ?: "{}",
+            habitMetaJson = prefs[Keys.HABIT_META] ?: "{}",
+            alarmHistoryJson = prefs[Keys.ALARM_HISTORY] ?: "[]",
+            bedtimeScheduleJson = prefs[Keys.BEDTIME_SCHEDULE] ?: "{}",
+            defaultAlarmSoundKey = prefs[Keys.DEFAULT_ALARM_SOUND] ?: "alarm_seven_am_breakthrough",
+            defaultTimerSoundKey = prefs[Keys.DEFAULT_TIMER_SOUND] ?: "reminder_rapid_beep",
+            defaultTimerMinutes = prefs[Keys.DEFAULT_TIMER_MIN] ?: 20,
+            multiTimersJson = prefs[Keys.MULTI_TIMERS] ?: "[]"
         )
     }
 
@@ -278,6 +306,56 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setHeyReminderEnabled(enabled: Boolean) {
         context.taskFlowDataStore.edit { it[Keys.HEY_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setTaskMetaJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.TASK_META] = json }
+    }
+
+    suspend fun setNoteMetaJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.NOTE_META] = json }
+    }
+
+    suspend fun setHabitMetaJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.HABIT_META] = json }
+    }
+
+    suspend fun setAlarmHistoryJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.ALARM_HISTORY] = json }
+    }
+
+    suspend fun setBedtimeScheduleJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.BEDTIME_SCHEDULE] = json }
+    }
+
+    suspend fun setDefaultAlarmSoundKey(soundKey: String) {
+        context.taskFlowDataStore.edit { it[Keys.DEFAULT_ALARM_SOUND] = soundKey }
+    }
+
+    suspend fun setDefaultTimerSoundKey(soundKey: String) {
+        context.taskFlowDataStore.edit { it[Keys.DEFAULT_TIMER_SOUND] = soundKey }
+    }
+
+    suspend fun setDefaultTimerMinutes(minutes: Int) {
+        context.taskFlowDataStore.edit { it[Keys.DEFAULT_TIMER_MIN] = minutes.coerceIn(1, 360) }
+    }
+
+    suspend fun setMultiTimersJson(json: String) {
+        context.taskFlowDataStore.edit { it[Keys.MULTI_TIMERS] = json }
+    }
+
+    suspend fun appendAlarmHistoryEvent(alarmId: Int, label: String, event: String) {
+        context.taskFlowDataStore.edit { prefs ->
+            val current = BrahmastraCodec.decodeAlarmHistory(prefs[Keys.ALARM_HISTORY] ?: "[]")
+            val entry = AlarmHistoryEntry(
+                id = "ah_${System.currentTimeMillis()}_${alarmId}",
+                alarmId = alarmId,
+                label = label.ifBlank { "Alarm" },
+                event = event,
+                timestampMs = System.currentTimeMillis()
+            )
+            prefs[Keys.ALARM_HISTORY] = BrahmastraCodec.encodeAlarmHistory(listOf(entry) + current)
+        }
     }
 
     suspend fun clearSessionTimestamps() {

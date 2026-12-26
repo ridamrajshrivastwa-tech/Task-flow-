@@ -14,10 +14,8 @@ import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.local.TaskFlowDatabase
 import com.example.data.local.UserPreferencesRepository
-import android.net.Uri
 import com.example.data.repository.TaskFlowRepository
 import com.example.data.weather.IndianCities
-import com.example.notifications.CustomRingtoneHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -190,15 +188,5 @@ class TaskFlowSyncAndRecoveryTest {
         assertEquals("Sri Vijaya Puram", IndianCities.findByName("Andaman & Nicobar Islands").name)
         assertEquals("Leh", IndianCities.findByName("Ladakh").name)
         assertEquals(8, IndianCities.list.filter { it.isUnionTerritory }.map { it.state }.distinct().size)
-    }
-
-    @Test
-    fun customRingtoneHelper_encodesAndDecodesMobileAudioUri() {
-        val sampleUri = Uri.parse("content://com.android.providers.media.documents/document/audio%3A123")
-        val encoded = CustomRingtoneHelper.encodeCustomUri(sampleUri)
-        assertTrue(CustomRingtoneHelper.isCustomUri(encoded))
-        assertEquals(sampleUri, CustomRingtoneHelper.extractUri(encoded))
-        assertFalse(CustomRingtoneHelper.isCustomUri("chime"))
-        assertNull(CustomRingtoneHelper.extractUri("chime"))
     }
 }

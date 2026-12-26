@@ -20,6 +20,7 @@ class TaskFlowActionReceiver : BroadcastReceiver() {
                 val db = TaskFlowDatabase.getInstance(context)
                 when (action) {
                     ACTION_COMPLETE_REMINDER -> {
+                        CustomRingtoneHelper.stopSound()
                         val existing = db.reminderDao().getById(id)
                         if (existing != null) {
                             val now = System.currentTimeMillis()
@@ -33,10 +34,10 @@ class TaskFlowActionReceiver : BroadcastReceiver() {
                             )
                             TaskFlowScheduler.cancelReminder(context, id)
                         }
-                        CustomRingtoneHelper.stopSound()
                         NotificationHelper.cancelNotification(context, 10_000 + id)
                     }
                     ACTION_SNOOZE_REMINDER -> {
+                        CustomRingtoneHelper.stopSound()
                         val existing = db.reminderDao().getById(id)
                         if (existing != null) {
                             val now = System.currentTimeMillis()
@@ -45,16 +46,15 @@ class TaskFlowActionReceiver : BroadcastReceiver() {
                             db.reminderDao().update(updated)
                             TaskFlowScheduler.scheduleReminder(context, updated)
                         }
-                        CustomRingtoneHelper.stopSound()
                         NotificationHelper.cancelNotification(context, 10_000 + id)
                     }
                     ACTION_SNOOZE_ALARM -> {
+                        CustomRingtoneHelper.stopSound()
                         val existing = db.alarmDao().getById(id)
                         if (existing != null) {
                             val snoozeUntil = System.currentTimeMillis() + snoozeMin * 60_000L
                             TaskFlowScheduler.scheduleAlarm(context, existing, overrideTriggerMillis = snoozeUntil)
                         }
-                        CustomRingtoneHelper.stopSound()
                         NotificationHelper.cancelNotification(context, 40_000 + id)
                     }
                     ACTION_DISMISS_ALARM -> {

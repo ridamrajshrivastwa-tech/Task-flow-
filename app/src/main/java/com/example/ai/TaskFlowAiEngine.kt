@@ -85,6 +85,8 @@ class TaskFlowAiEngine {
                     "START_MEDITATION",
                     "SHOW_WEATHER",
                     "SHOW_HABITS",
+                    "ADD_HABIT",
+                    "WORLD_CLOCK_TIME",
                     "ANSWER"
                 ),
                 description = "The exact RR REMINDER action to execute"
@@ -138,8 +140,10 @@ class TaskFlowAiEngine {
             - "Add event ..." / "Schedule meeting ..." -> CREATE_EVENT (fill title, dateKey, hour, minute).
             - "What is on my schedule today?" / "Show upcoming events" -> SHOW_SCHEDULE.
             - "Start meditation" / "Breathing exercise" / "Relax" -> START_MEDITATION.
-            - "Weather" / "Forecast" / "Temperature" -> SHOW_WEATHER.
+            - "Weather" / "Forecast" / "Temperature" -> SHOW_WEATHER (if a specific city is mentioned like "Delhi weather", put city in targetQuery).
             - "Habits" / "Habit tracker" / "Streaks" -> SHOW_HABITS.
+            - "Add habit ..." / "Track habit ..." -> ADD_HABIT (fill title with habit name).
+            - "What time is it in London/Tokyo/New York/..." -> WORLD_CLOCK_TIME (fill targetQuery with city name).
             - Any delete/remove command -> DELETE_REMINDER, DELETE_TASK, or CANCEL_ALARM with requiresConfirmation=true and targetQuery.
             - If the user asks to create a reminder/alarm without a clear time or missing crucial info, use ANSWER to ask a brief follow-up question.
             - Otherwise -> ANSWER with a helpful short replyText.

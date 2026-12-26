@@ -1,11 +1,10 @@
 package com.example
 
 import android.app.Application
-import android.net.Uri
+import android.app.NotificationManager
+import android.os.Build
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.audio.MeditationAudioPlayer
-import com.example.audio.MeditationSound
 import com.example.data.local.AlarmEntity
 import com.example.data.local.CalendarEventEntity
 import com.example.data.local.FocusSessionEntity
@@ -16,14 +15,14 @@ import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.local.TaskFlowDatabase
 import com.example.data.local.WorldClockEntity
-import com.example.notifications.CustomRingtoneHelper
+import com.example.notifications.NotificationHelper
 import com.example.util.TimeUtils
 import com.example.viewmodel.AiAssistantViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -32,7 +31,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Calendar
 import java.util.TimeZone
-import kotlin.math.sqrt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -56,7 +54,6 @@ class RrReminderCoreFeaturesTest {
 
     @Test
     fun indiaTimeZone_formatsExactIstTimeAndHandlesUtcMidnightRollover() {
-        // 2026-12-25 20:00:00 UTC == 2026-12-26 01:30:00 IST (UTC+05:30)
         val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             set(2026, Calendar.DECEMBER, 25, 20, 0, 0)
             set(Calendar.MILLISECOND, 0)
@@ -79,74 +76,59 @@ class RrReminderCoreFeaturesTest {
     }
 
     @Test
-    fun allBuiltInAlarmRingtones_generateFullAudibleNonClippingPcm() {
-        val alarmKeys = listOf("default", "alarm", "gentle_dawn", "chime", "bell", "ring")
-
-        alarmKeys.forEach { key ->
-            val pcm = CustomRingtoneHelper.synthesizeAlertPcm(
-                soundKey = key,
-                durationSeconds = 3.6,
-                isAlarm = true
-            )
-            assertTrue("Expected multi-second ringtone PCM for $key", pcm.size > 22050 * 3)
-            val maxPeak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
-            val rms = sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
-            assertTrue("Expected strong ringtone peak for $key, got $maxPeak", maxPeak > 10_000)
-            assertTrue("Expected audible ringtone RMS for $key, got $rms", rms > 1_200.0)
-            assertTrue("Expected safe headroom without clipping for $key", maxPeak <= 32_000)
-        }
-
-        // Legacy "default" with isAlarm=true must produce the full "alarm" ringtone waveform
-        val legacyAlarm = CustomRingtoneHelper.synthesizeAlertPcm("default", durationSeconds = 3.6, isAlarm = true)
-        val classicAlarm = CustomRingtoneHelper.synthesizeAlertPcm("alarm", durationSeconds = 3.6, isAlarm = true)
-        assertTrue("Legacy default alarm should match classic alarm ringtone", legacyAlarm.contentEquals(classicAlarm))
-
-        // Notification ping mode remains distinct from alarm ringtone mode
-        val notifPing = CustomRingtoneHelper.synthesizeAlertPcm("default", durationSeconds = 1.6, isAlarm = false)
-        assertFalse(notifPing.contentEquals(classicAlarm.copyOf(notifPing.size)))
-
-        assertEquals("Classic Alarm", CustomRingtoneHelper.labelFor(app, "alarm"))
-        assertEquals("Gentle Dawn", CustomRingtoneHelper.labelFor(app, "gentle_dawn"))
-        assertEquals("Soft Chime", CustomRingtoneHelper.labelFor(app, "chime"))
-        assertEquals("Alarm Bell", CustomRingtoneHelper.labelFor(app, "bell"))
-        val custom = CustomRingtoneHelper.encodeCustomUri(Uri.parse("content://media/external/audio/media/99"))
-        assertTrue(CustomRingtoneHelper.isCustomUri(custom))
-        assertFalse(CustomRingtoneHelper.isCustomUri("alarm"))
-    }
-
-    @Test
-    fun allEightMeditationTracks_generateAudibleNonClippingPcm() {
-        val builtInTracks = MeditationSound.entries.filter { it != MeditationSound.CUSTOM }
-        assertEquals(8, builtInTracks.size)
-
-        builtInTracks.forEach { sound ->
-            val pcm = MeditationAudioPlayer.renderSampleChunk(sound, sampleCount = 22050 * 2)
-            assertEquals(22050 * 2, pcm.size)
-            val maxPeak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
-            val rms = sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
-            assertTrue("Expected audible signal for ${sound.key}, peak=$maxPeak", maxPeak > 1_000)
-            assertTrue("Expected non-zero RMS for ${sound.key}, rms=$rms", rms > 150.0)
-            assertTrue("Expected no clipping for ${sound.key}, peak=$maxPeak", maxPeak <= 32_000)
+    fun allNotificationChannels_useV2ManagedSilentChannelsForCustomRingtones() {
+        NotificationHelper.ensureChannels(app)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = app.getSystemService(NotificationManager::class.java)
+            listOf(
+                NotificationHelper.CHANNEL_REMINDERS,
+                NotificationHelper.CHANNEL_ALARMS,
+                NotificationHelper.CHANNEL_TIMERS
+            ).forEach { id ->
+                val ch = nm.getNotificationChannel(id)
+                assertNotNull("Expected channel $id to exist", ch)
+                assertNull("Expected OS-silent channel $id (audio managed by CustomRingtoneHelper)", ch.sound)
+            }
         }
     }
 
     @Test
-    fun birdsMeditationTrack_producesCleanAudibleChirpsEvenAfterTenSeconds() {
-        // Verify Birds uses proper phase accumulation over 10s (no ultrasonic collapse or silence)
-        val totalSamples = 22050 * 10
-        val pcm = MeditationAudioPlayer.renderSampleChunk(MeditationSound.BIRDS, sampleCount = totalSamples)
-        val firstTwoSeconds = pcm.sliceArray(0 until 22050 * 2)
-        val lastTwoSeconds = pcm.sliceArray(totalSamples - 22050 * 2 until totalSamples)
+    fun bundledAudioAssets_matchExactUserAssignmentsAndExistInRaw() {
+        // 1–3: Alarm ringtones
+        val alarms = com.example.notifications.CustomRingtoneHelper.ALARM_SOUNDS
+        assertEquals(3, alarms.size)
+        assertEquals(
+            listOf("alarm_seven_am_breakthrough", "alarm_sun_on_the_sill", "alarm_iron_and_hide"),
+            alarms.map { it.key }
+        )
+        alarms.forEach { assertTrue("Missing raw res for ${it.key}", it.resId != 0) }
 
-        val peakStart = firstTwoSeconds.maxOf { kotlin.math.abs(it.toInt()) }
-        val peakEnd = lastTwoSeconds.maxOf { kotlin.math.abs(it.toInt()) }
-        val rmsStart = sqrt(firstTwoSeconds.map { it.toDouble() * it.toDouble() }.average())
-        val rmsEnd = sqrt(lastTwoSeconds.map { it.toDouble() * it.toDouble() }.average())
+        // 4–7: Meditation tracks + real SFX
+        val tracks = com.example.audio.MeditationCatalog.TRACKS
+        assertEquals(4, tracks.size)
+        assertEquals(
+            listOf("rr_drone_bell", "ambient_pad", "pure_piano", "uplifting_pad"),
+            tracks.map { it.key }
+        )
+        tracks.forEach { assertTrue("Missing raw res for ${it.key}", it.resId != 0) }
 
-        assertTrue("Expected loud, clear bird chirps in first 2s, peak=$peakStart", peakStart > 10_000)
-        assertTrue("Expected loud, clear bird chirps after 8s, peak=$peakEnd", peakEnd > 10_000)
-        assertTrue("Expected rich bird chirp RMS in first 2s, rms=$rmsStart", rmsStart > 1_000.0)
-        assertTrue("Expected rich bird chirp RMS after 8s, rms=$rmsEnd", rmsEnd > 1_000.0)
+        val sfx = com.example.audio.MeditationCatalog.AMBIENT_EFFECTS
+        assertEquals(3, sfx.size)
+        sfx.forEach { assertTrue("Missing raw res for ${it.key}", it.resId != 0) }
+        assertTrue("Missing singing bowl raw res", com.example.audio.MeditationCatalog.SINGING_BOWL_RES_ID != 0)
+
+        // 8–9: Reminder ringtones
+        val reminders = com.example.notifications.CustomRingtoneHelper.REMINDER_SOUNDS
+        assertEquals(2, reminders.size)
+        assertEquals(
+            listOf("reminder_deep_siren", "reminder_rapid_beep"),
+            reminders.map { it.key }
+        )
+        reminders.forEach { assertTrue("Missing raw res for ${it.key}", it.resId != 0) }
+
+        // Defaults resolve properly
+        assertEquals("7 AM Breakthrough", com.example.notifications.CustomRingtoneHelper.displayTitle("", isAlarm = true))
+        assertEquals("Deep Reverberant Siren", com.example.notifications.CustomRingtoneHelper.displayTitle("", isAlarm = false))
     }
 
     @Test
@@ -204,7 +186,6 @@ class RrReminderCoreFeaturesTest {
 
     @Test
     fun allCoreDatabaseFeatures_insertReadUpdateAndDeleteCleanly() = runBlocking {
-        // Reminders
         val remId = db.reminderDao().insert(
             ReminderEntity(title = "Drink Water", triggerAtMillis = System.currentTimeMillis() + 3_600_000L, priority = "HIGH")
         ).toInt()
@@ -212,7 +193,6 @@ class RrReminderCoreFeaturesTest {
         db.reminderDao().deleteById(remId)
         assertTrue(db.reminderDao().getAllSync().isEmpty())
 
-        // Tasks
         val taskId = db.taskDao().insert(
             TaskEntity(title = "Finish Assignment", category = "Study", priority = "HIGH")
         ).toInt()
@@ -220,15 +200,13 @@ class RrReminderCoreFeaturesTest {
         db.taskDao().deleteById(taskId)
         assertTrue(db.taskDao().getAllSync().isEmpty())
 
-        // Alarms
         val alarmId = db.alarmDao().insert(
-            AlarmEntity(label = "Morning Wake-up", hour = 6, minute = 30, soundKey = "gentle_dawn", isEnabled = true)
+            AlarmEntity(label = "Morning Wake-up", hour = 6, minute = 30, isEnabled = true)
         ).toInt()
-        assertEquals("gentle_dawn", db.alarmDao().getById(alarmId)?.soundKey)
+        assertEquals("", db.alarmDao().getById(alarmId)?.soundKey)
         db.alarmDao().deleteById(alarmId)
         assertTrue(db.alarmDao().getAllSync().isEmpty())
 
-        // Calendar Events
         val todayKey = TimeUtils.todayDateKey()
         val evtId = db.calendarEventDao().insert(
             CalendarEventEntity(title = "Team Sync", dateKey = todayKey, startHour = 10, startMinute = 0, endHour = 11, endMinute = 0)
@@ -236,27 +214,23 @@ class RrReminderCoreFeaturesTest {
         assertEquals(1, db.calendarEventDao().getAllSync().size)
         db.calendarEventDao().deleteById(evtId)
 
-        // Notes
         val noteId = db.noteDao().insert(
             NoteEntity(title = "Ideas", content = "Build awesome features", isPinned = true)
         ).toInt()
         assertEquals(1, db.noteDao().getAllSync().size)
         db.noteDao().deleteById(noteId)
 
-        // Habits & Logs
         val habitId = db.habitDao().insertHabit(HabitEntity(name = "Meditation")).toInt()
         db.habitDao().upsertLog(HabitLogEntity(habitId = habitId, dateKey = todayKey, completed = true))
         assertEquals(1, db.habitDao().getAllLogsSync().size)
         db.habitDao().deleteHabitById(habitId)
 
-        // Focus Sessions
         val focusId = db.focusSessionDao().insert(
             FocusSessionEntity(mode = "DEEP_FOCUS", durationMinutes = 25, completedAtMillis = System.currentTimeMillis())
         ).toInt()
         assertEquals(1, db.focusSessionDao().getAllSync().size)
         db.focusSessionDao().deleteById(focusId)
 
-        // World Clock
         val clockId = db.worldClockDao().insert(
             WorldClockEntity(city = "Mumbai", country = "India", timeZoneId = "Asia/Kolkata")
         ).toInt()

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
@@ -72,15 +71,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Add
 import com.example.data.local.AlarmEntity
+import com.example.data.local.BrahmastraAnalytics
 import com.example.data.local.CalendarEventEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
 import com.example.data.local.HabitLogEntity
+import com.example.data.local.NoteEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.local.UserPreferences
-import com.example.notifications.CustomRingtoneHelper
+import com.example.data.local.WorldClockEntity
 import com.example.ui.components.AccentBadge
 import com.example.ui.components.AnimatedProgressRing
 import com.example.ui.components.GradientHeroCard
@@ -125,18 +129,18 @@ data class ToolShortcut(
 val ALL_TASKFLOW_TOOLS = listOf(
     ToolShortcut("reminders", "Reminders", "Smart alerts & voice", TaskFlowRoutes.REMINDERS, Icons.Rounded.NotificationsActive, Color(0xFF2563EB), "Essentials"),
     ToolShortcut("tasks", "Tasks", "Daily to-dos & goals", TaskFlowRoutes.TASKS, Icons.Rounded.TaskAlt, Color(0xFF10B981), "Essentials"),
-    ToolShortcut("alarm", "Alarms", "Smart wake-up audio", TaskFlowRoutes.ALARMS, Icons.Rounded.Alarm, Color(0xFFEC4899), "Essentials"),
+    ToolShortcut("alarm", "Alarms", "Wake-up & vibrate", TaskFlowRoutes.ALARMS, Icons.Rounded.Alarm, Color(0xFFEC4899), "Essentials"),
     ToolShortcut("calendar", "Calendar", "Events & dates", TaskFlowRoutes.CALENDAR, Icons.Rounded.CalendarMonth, Color(0xFF6366F1), "Essentials"),
     ToolShortcut("notes", "Notes", "PIN lock & summary", TaskFlowRoutes.NOTES, Icons.Rounded.EditNote, Color(0xFF7C3AED), "Essentials"),
-    ToolShortcut("assistant", "RR AI", "Voice life assistant", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF4F46E5), "Smart"),
+    ToolShortcut("assistant", "RR AI", "Smart life assistant", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF4F46E5), "Smart"),
     ToolShortcut("timer", "Timer", "Custom countdown", TaskFlowRoutes.TIMER_STOPWATCH, Icons.Rounded.Timer, Color(0xFF0EA5E9), "Time & Focus"),
     ToolShortcut("stopwatch", "Stopwatch", "Lap recording", TaskFlowRoutes.STOPWATCH, Icons.Rounded.AvTimer, Color(0xFF14B8A6), "Time & Focus"),
     ToolShortcut("world_clock", "World Clock", "Global time zones", TaskFlowRoutes.WORLD_CLOCK, Icons.Rounded.Public, Color(0xFF6366F1), "Time & Focus"),
     ToolShortcut("habits", "Habits", "Streaks & daily rings", TaskFlowRoutes.HABITS, Icons.Rounded.TrackChanges, Color(0xFFF59E0B), "Wellness"),
-    ToolShortcut("focus", "Focus", "Focus Room & audio", TaskFlowRoutes.FOCUS, Icons.Rounded.SelfImprovement, Color(0xFF22C592), "Time & Focus"),
+    ToolShortcut("focus", "Focus", "Deep focus timer", TaskFlowRoutes.FOCUS, Icons.Rounded.SelfImprovement, Color(0xFF22C592), "Time & Focus"),
     ToolShortcut("weather", "Weather", "GPS & live forecast", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, Color(0xFF38BDF8), "Wellness"),
     ToolShortcut("search", "Search", "Find anything fast", TaskFlowRoutes.SEARCH, Icons.Rounded.Search, Color(0xFF0284C7), "Smart"),
-    ToolShortcut("meditation", "Meditation", "8-track sound mixer", TaskFlowRoutes.MEDITATION, Icons.Rounded.Spa, Color(0xFFA855F7), "Wellness"),
+    ToolShortcut("meditation", "Meditation", "Tracks & SFX", TaskFlowRoutes.MEDITATION, Icons.Rounded.Spa, Color(0xFFA855F7), "Wellness"),
     ToolShortcut("theme_studio", "Theme Studio", "Colors & My Day", TaskFlowRoutes.THEME_STUDIO, Icons.Rounded.Palette, Color(0xFF7C3AED), "Smart")
 )
 
@@ -157,7 +161,10 @@ fun HomeDashboardScreen(
     focusState: FocusState = FocusState(),
     habits: List<HabitEntity> = emptyList(),
     habitLogs: List<HabitLogEntity> = emptyList(),
-    focusSessions: List<FocusSessionEntity> = emptyList()
+    focusSessions: List<FocusSessionEntity> = emptyList(),
+    notes: List<NoteEntity> = emptyList(),
+    worldClocks: List<WorldClockEntity> = emptyList(),
+    onQuickAdd: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val themeCfg = LocalRrThemeConfig.current
@@ -430,7 +437,7 @@ fun HomeDashboardScreen(
                     )
                     MyDayShortcutPill(
                         label = "Meditation",
-                        sub = "Sound mixer",
+                        sub = "Breathing",
                         icon = Icons.Rounded.Spa,
                         tint = BrandPurple,
                         onClick = { onNavigate(TaskFlowRoutes.MEDITATION) },
@@ -533,6 +540,112 @@ fun HomeDashboardScreen(
             }
         }
 
+        // Daily Productivity Score Ring & Quick-Add Chips
+        item {
+            val score = remember(tasks, reminders, habitsDoneToday, habits.size, focusTodayMinutes, prefs.dailyFocusTargetMinutes) {
+                BrahmastraAnalytics.computeProductivityScore(
+                    tasksCompleted = tasks.count { it.isCompleted },
+                    tasksTotal = tasks.size,
+                    remindersCompleted = reminders.count { it.isCompleted },
+                    remindersTotal = reminders.size,
+                    habitsDoneToday = habitsDoneToday,
+                    habitsTotal = habits.size,
+                    focusMinutesToday = focusTodayMinutes,
+                    focusTargetMinutes = prefs.dailyFocusTargetMinutes
+                )
+            }
+            val scoreTint = when {
+                score >= 75 -> MintGreen
+                score >= 40 -> ElectricBlue
+                else -> BrandPurple
+            }
+            StyledCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedProgressRing(
+                            progress = (score / 100f).coerceIn(0f, 1f),
+                            size = 64.dp,
+                            strokeWidth = 7.dp,
+                            activeColor = scoreTint,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text("$score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scoreTint)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Daily Productivity Score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${tasks.count { it.isCompleted }}/${tasks.size} tasks • ${reminders.count { it.isCompleted }}/${reminders.size} reminders • ${focusTodayMinutes}m focus",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple("TASK", "Task", MintGreen),
+                            Triple("NOTE", "Note", BrandPurple),
+                            Triple("ALARM", "Alarm", BlossomPink),
+                            Triple("REMINDER", "Reminder", ElectricBlue),
+                            Triple("HABIT", "Habit", Color(0xFFF59E0B))
+                        ).forEach { (key, label, color) ->
+                            Surface(
+                                onClick = {
+                                    if (key == "HABIT") onNavigate(TaskFlowRoutes.HABITS)
+                                    else if (onQuickAdd != null) onQuickAdd(key)
+                                    else onNavigate(
+                                        when (key) {
+                                            "TASK" -> TaskFlowRoutes.TASKS
+                                            "NOTE" -> TaskFlowRoutes.NOTES
+                                            "ALARM" -> TaskFlowRoutes.ALARMS
+                                            else -> TaskFlowRoutes.REMINDERS
+                                        }
+                                    )
+                                },
+                                shape = CircleShape,
+                                color = color.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, color.copy(alpha = 0.3f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+                                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // World Clock Preview Strip
+        if (worldClocks.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    worldClocks.take(5).forEach { clock ->
+                        val info = TimeUtils.worldClockInfo(clock.timeZoneId, nowMillis, use24h)
+                        StyledCard(onClick = { onNavigate(TaskFlowRoutes.WORLD_CLOCK) }) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Text(clock.city, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(info.timeText, fontFamily = MonoFontFamily, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(info.offsetLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Habit Progress Ring Card
         if (show("HABITS") && habits.isNotEmpty()) {
             item {
@@ -607,7 +720,6 @@ fun HomeDashboardScreen(
         // Upcoming Alarms
         if (show("ALARMS") && activeAlarms.isNotEmpty()) {
             items(activeAlarms.take(3), key = { "alarm_${it.id}" }) { alarm ->
-                val soundLabel = remember(alarm.soundKey) { CustomRingtoneHelper.labelFor(context, alarm.soundKey) }
                 StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.ALARMS) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -628,10 +740,7 @@ fun HomeDashboardScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(alarm.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                AccentBadge(soundLabel, BlossomPink, icon = Icons.Rounded.MusicNote)
-                            }
+                            Text(alarm.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Switch(checked = alarm.isEnabled, onCheckedChange = { onToggleAlarm(alarm) })
                     }
@@ -705,6 +814,45 @@ fun HomeDashboardScreen(
                             )
                         }
                         AccentBadge("Today", LavenderAccent)
+                    }
+                }
+            }
+        }
+
+        // Recent Notes Preview Card
+        if (notes.isNotEmpty()) {
+            item {
+                val recentNotes = remember(notes) { notes.sortedByDescending { it.updatedAtMillis }.take(2) }
+                StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.NOTES) }) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = BrandPurple, modifier = Modifier.size(20.dp))
+                                Text("Recent Notes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Text("View all", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                        recentNotes.forEach { n ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    n.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AccentBadge(n.category, BrandPurple)
+                            }
+                        }
                     }
                 }
             }

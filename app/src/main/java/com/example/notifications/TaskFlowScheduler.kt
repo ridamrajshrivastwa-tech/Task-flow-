@@ -20,9 +20,9 @@ object TaskFlowScheduler {
     const val EXTRA_ID = "extra_id"
     const val EXTRA_TITLE = "extra_title"
     const val EXTRA_BODY = "extra_body"
-    const val EXTRA_SOUND = "extra_sound"
     const val EXTRA_VIBRATE = "extra_vibrate"
     const val EXTRA_SNOOZE_MIN = "extra_snooze_min"
+    const val EXTRA_SOUND_KEY = "extra_sound_key"
 
     fun scheduleReminder(context: Context, reminder: ReminderEntity) {
         if (reminder.isCompleted) {
@@ -37,7 +37,7 @@ object TaskFlowScheduler {
             putExtra(EXTRA_ID, reminder.id)
             putExtra(EXTRA_TITLE, reminder.title)
             putExtra(EXTRA_BODY, reminder.description)
-            putExtra(EXTRA_SOUND, reminder.soundKey)
+            putExtra(EXTRA_SOUND_KEY, reminder.soundKey)
         }
         scheduleInternal(context, 10_000 + reminder.id, triggerAt, intent)
     }
@@ -57,9 +57,9 @@ object TaskFlowScheduler {
             putExtra(EXTRA_TYPE, TYPE_ALARM)
             putExtra(EXTRA_ID, alarm.id)
             putExtra(EXTRA_TITLE, alarm.label)
-            putExtra(EXTRA_SOUND, alarm.soundKey)
             putExtra(EXTRA_VIBRATE, alarm.vibrateEnabled)
             putExtra(EXTRA_SNOOZE_MIN, alarm.snoozeMinutes)
+            putExtra(EXTRA_SOUND_KEY, alarm.soundKey)
         }
         scheduleInternal(context, 40_000 + alarm.id, triggerAt, intent)
     }
@@ -68,12 +68,13 @@ object TaskFlowScheduler {
         cancelInternal(context, 40_000 + alarmId)
     }
 
-    fun scheduleTimer(context: Context, triggerAtMillis: Long, label: String) {
+    fun scheduleTimer(context: Context, triggerAtMillis: Long, label: String, soundKey: String = "") {
         val intent = Intent(context, TaskFlowAlarmReceiver::class.java).apply {
             putExtra(EXTRA_TYPE, TYPE_TIMER)
             putExtra(EXTRA_ID, 1)
             putExtra(EXTRA_TITLE, label)
             putExtra(EXTRA_BODY, "Your countdown has finished.")
+            if (soundKey.isNotBlank()) putExtra(EXTRA_SOUND_KEY, soundKey)
         }
         scheduleInternal(context, 90_001, triggerAtMillis, intent)
     }

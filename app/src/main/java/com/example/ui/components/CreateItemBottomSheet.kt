@@ -1,9 +1,12 @@
 package com.example.ui.components
 
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,19 +29,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatItalic
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Title
@@ -82,9 +91,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.AlarmEntity
 import com.example.data.local.CalendarEventEntity
+import com.example.data.local.FileAttachmentItem
 import com.example.data.local.NoteEntity
+import com.example.data.local.NoteMeta
 import com.example.data.local.ReminderEntity
+import com.example.data.local.SubtaskItem
 import com.example.data.local.TaskEntity
+import com.example.data.local.TaskMeta
 import com.example.notifications.CustomRingtoneHelper
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.MonoFontFamily
@@ -248,7 +261,31 @@ fun ReminderEditorSheet(
     var priority by remember { mutableStateOf(existing?.priority ?: "MEDIUM") }
     var recurrence by remember { mutableStateOf(existing?.recurrence ?: "NONE") }
     var category by remember { mutableStateOf(existing?.category ?: "Personal") }
-    var soundKey by remember { mutableStateOf(existing?.soundKey ?: defaultSound) }
+    var selectedSoundKey by remember {
+        mutableStateOf(
+            existing?.soundKey.orEmpty().ifBlank {
+                if (defaultSound.isNotBlank() && defaultSound != "default") defaultSound
+                else CustomRingtoneHelper.DEFAULT_REMINDER_SOUND
+            }
+        )
+    }
+    var previewingSoundKey by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { CustomRingtoneHelper.stopSound() }
+    }
+
+    val reminderAudioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            selectedSoundKey = uri.toString()
+        }
+    }
+
     val initCal = remember {
         Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply {
             if (existing != null) timeInMillis = existing.triggerAtMillis
@@ -346,19 +383,63 @@ fun ReminderEditorSheet(
                     FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
                 }
             }
-            SoundPickerSection(
-                title = "Notification Sound / Custom Ringtone",
-                selectedSoundKey = soundKey,
-                builtIns = listOf("default" to "Default", "chime" to "Chime", "bell" to "Alarm Bell", "ring" to "Classic Ring"),
-                isAlarm = false,
-                onSelectSound = { soundKey = it }
-            )
+            Text("Reminder Ringtone", style = MaterialTheme.typography.titleSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CustomRingtoneHelper.REMINDER_SOUNDS.forEach { opt ->
+                    val selected = selectedSoundKey == opt.key
+                    val playing = previewingSoundKey == opt.key
+                    Surface(
+                        onClick = { selectedSoundKey = opt.key },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(opt.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(opt.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (playing) {
+                                        CustomRingtoneHelper.stopSound()
+                                        previewingSoundKey = null
+                                    } else {
+                                        previewingSoundKey = opt.key
+                                        CustomRingtoneHelper.playPreview(context, opt.key, isAlarm = false) {
+                                            previewingSoundKey = null
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Stop preview" else "Preview ${opt.title}",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { reminderAudioPicker.launch(arrayOf("audio/*")) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (CustomRingtoneHelper.isCustomUri(selectedSoundKey)) "Custom Audio Selected (Tap to Change)" else "Choose Custom Audio File")
+                }
+            }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = { CustomRingtoneHelper.stopSound(); onDismiss() }) { Text("Cancel") }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = {
                         if (title.isNotBlank()) {
+                            CustomRingtoneHelper.stopSound()
                             val trigger = TimeUtils.combineDateAndTime(selectedDateKey, selectedHour, selectedMinute)
                             onSave(
                                 (existing ?: ReminderEntity(title = "", triggerAtMillis = trigger)).copy(
@@ -368,7 +449,7 @@ fun ReminderEditorSheet(
                                     recurrence = recurrence,
                                     priority = priority,
                                     category = category,
-                                    soundKey = soundKey
+                                    soundKey = selectedSoundKey
                                 )
                             )
                         }
@@ -388,15 +469,23 @@ fun ReminderEditorSheet(
 @Composable
 fun TaskEditorSheet(
     existing: TaskEntity? = null,
+    existingMeta: TaskMeta = TaskMeta(),
     onDismiss: () -> Unit,
-    onSave: (TaskEntity) -> Unit
+    onSave: (TaskEntity) -> Unit,
+    onSaveWithMeta: ((TaskEntity, TaskMeta) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var description by remember { mutableStateOf(existing?.description ?: "") }
     var priority by remember { mutableStateOf(existing?.priority ?: "MEDIUM") }
     var category by remember { mutableStateOf(existing?.category ?: "Work") }
+    var startDateMillis by remember { mutableStateOf(existingMeta.startDateMillis) }
     var dueDateMillis by remember { mutableStateOf(existing?.dueAtMillis) }
+    var recurrence by remember { mutableStateOf(existingMeta.recurrence) }
+    var isFavorite by remember { mutableStateOf(existingMeta.isFavorite) }
+    var isPinned by remember { mutableStateOf(existingMeta.isPinned) }
+    var subtasks by remember { mutableStateOf(existingMeta.subtasks) }
+    var newSubtaskText by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -411,7 +500,17 @@ fun TaskEditorSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(if (existing == null) "New Task" else "Edit Task", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (existing == null) "New Task" else "Edit Task", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Row {
+                    IconButton(onClick = { isFavorite = !isFavorite }) {
+                        Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = "Favorite task", tint = if (isFavorite) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { isPinned = !isPinned }) {
+                        Icon(Icons.Rounded.PushPin, contentDescription = "Pin task", tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -428,30 +527,35 @@ fun TaskEditorSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        val c = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { startDateMillis?.let { timeInMillis = it } }
+                        DatePickerDialog(context, { _, y, m, d ->
+                            startDateMillis = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { set(y, m, d, 9, 0, 0) }.timeInMillis
+                        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text(startDateMillis?.let { "Start ${TimeUtils.formatShortDate(it)}" } ?: "Start date", maxLines = 1)
+                }
                 OutlinedButton(
                     onClick = {
                         val c = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { dueDateMillis?.let { timeInMillis = it } }
                         DatePickerDialog(context, { _, y, m, d ->
-                            dueDateMillis = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply {
-                                set(y, m, d, 23, 59, 0)
-                            }.timeInMillis
+                            dueDateMillis = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { set(y, m, d, 23, 59, 0) }.timeInMillis
                         }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
                     },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(dueDateMillis?.let { "Due ${TimeUtils.formatShortDate(it)}" } ?: "Set deadline")
-                }
-                if (dueDateMillis != null) {
-                    TextButton(onClick = { dueDateMillis = null }) { Text("Clear") }
+                    Text(dueDateMillis?.let { "Due ${TimeUtils.formatShortDate(it)}" } ?: "Deadline", maxLines = 1)
                 }
             }
             Text("Priority", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("LOW", "MEDIUM", "HIGH").forEach { level ->
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("LOW", "MEDIUM", "HIGH", "URGENT").forEach { level ->
                     FilterChip(
                         selected = priority == level,
                         onClick = { priority = level },
@@ -459,27 +563,75 @@ fun TaskEditorSheet(
                     )
                 }
             }
+            Text("Repeat", style = MaterialTheme.typography.titleSmall)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("NONE" to "Once", "DAILY" to "Daily", "WEEKLY" to "Weekly", "MONTHLY" to "Monthly").forEach { (k, lbl) ->
+                    FilterChip(selected = recurrence == k, onClick = { recurrence = k }, label = { Text(lbl) })
+                }
+            }
             Text("Category Section", style = MaterialTheme.typography.titleSmall)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Work", "Study", "Personal", "Shopping", "Health", "Finance").forEach { cat ->
+                listOf("Personal", "School", "Work", "Business", "Shopping", "Health", "Finance", "Study").forEach { cat ->
                     FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
                 }
             }
+            // Subtasks / Checklist Builder
+            Text("Subtasks & Checklist (${subtasks.count { it.done }}/${subtasks.size})", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = newSubtaskText,
+                    onValueChange = { newSubtaskText = it },
+                    placeholder = { Text("Add checklist step...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                    IconButton(onClick = {
+                        if (newSubtaskText.isNotBlank()) {
+                            subtasks = subtasks + SubtaskItem("st_${System.currentTimeMillis()}_${subtasks.size}", newSubtaskText.trim(), false)
+                            newSubtaskText = ""
+                        }
+                    }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add subtask", tint = Color.White)
+                    }
+                }
+            }
+            subtasks.forEach { st ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        subtasks = subtasks.map { if (it.id == st.id) it.copy(done = !it.done) else it }
+                    }) {
+                        Icon(if (st.done) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, contentDescription = "Toggle subtask", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(st.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    IconButton(onClick = { subtasks = subtasks.filterNot { it.id == st.id } }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove subtask", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = {
                         if (title.isNotBlank()) {
-                            onSave(
-                                (existing ?: TaskEntity(title = "")).copy(
-                                    title = title.trim(),
-                                    description = description.trim(),
-                                    dueAtMillis = dueDateMillis,
-                                    priority = priority,
-                                    category = category
-                                )
+                            val entity = (existing ?: TaskEntity(title = "")).copy(
+                                title = title.trim(),
+                                description = description.trim(),
+                                dueAtMillis = dueDateMillis,
+                                priority = priority,
+                                category = category
                             )
+                            val meta = existingMeta.copy(
+                                subtasks = subtasks,
+                                startDateMillis = startDateMillis,
+                                recurrence = recurrence,
+                                isFavorite = isFavorite,
+                                isPinned = isPinned
+                            )
+                            if (onSaveWithMeta != null) onSaveWithMeta(entity, meta) else onSave(entity)
                         }
                     },
                     enabled = title.isNotBlank(),
@@ -495,8 +647,10 @@ fun TaskEditorSheet(
 @Composable
 fun NoteEditorSheet(
     existing: NoteEntity? = null,
+    existingMeta: NoteMeta = NoteMeta(),
     onDismiss: () -> Unit,
-    onSave: (NoteEntity) -> Unit
+    onSave: (NoteEntity) -> Unit,
+    onSaveWithMeta: ((NoteEntity, NoteMeta) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val initialTitle = existing?.title ?: ""
@@ -508,9 +662,41 @@ fun NoteEditorSheet(
     var title by remember { mutableStateOf(initialTitle) }
     var content by remember { mutableStateOf(initialBody) }
     var attachedImages by remember { mutableStateOf(initialImages) }
+    var fileAttachments by remember { mutableStateOf(existingMeta.fileAttachments) }
+    var folder by remember { mutableStateOf(existingMeta.folder) }
+    var tagsText by remember { mutableStateOf(existingMeta.tagsCsv) }
+    var isFavorite by remember { mutableStateOf(existingMeta.isFavorite) }
     var category by remember { mutableStateOf(initialCategory) }
     var isPinned by remember { mutableStateOf(initialPinned) }
     var showDiscardDialog by remember { mutableStateOf(false) }
+
+    val voiceDictationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                content = if (content.isBlank()) spoken else "$content $spoken"
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            var displayName = "Document"
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) displayName = c.getString(0) ?: "Document"
+                }
+            }
+            fileAttachments = (fileAttachments + FileAttachmentItem(uri.toString(), displayName)).distinctBy { it.uri }
+        }
+    }
 
     // Zero-permission Android Photo Picker (Play Policy compliant)
     val photoPicker = rememberLauncherForActivityResult(
@@ -528,7 +714,9 @@ fun NoteEditorSheet(
     }
 
     val hasUnsavedChanges = title != initialTitle || content != initialBody ||
-        attachedImages != initialImages || category != initialCategory || isPinned != initialPinned
+        attachedImages != initialImages || category != initialCategory || isPinned != initialPinned ||
+        fileAttachments != existingMeta.fileAttachments || isFavorite != existingMeta.isFavorite ||
+        tagsText != existingMeta.tagsCsv
 
     fun requestClose() {
         if (hasUnsavedChanges && (title.isNotBlank() || content.isNotBlank() || attachedImages.isNotEmpty())) {
@@ -540,14 +728,19 @@ fun NoteEditorSheet(
 
     fun commitSave() {
         if (title.isNotBlank() || content.isNotBlank() || attachedImages.isNotEmpty()) {
-            onSave(
-                (existing ?: NoteEntity(title = "", content = "")).copy(
-                    title = title.trim().ifBlank { "Untitled Note" },
-                    content = NoteContentCodec.buildContent(content, attachedImages),
-                    category = category,
-                    isPinned = isPinned
-                )
+            val entity = (existing ?: NoteEntity(title = "", content = "")).copy(
+                title = title.trim().ifBlank { "Untitled Note" },
+                content = NoteContentCodec.buildContent(content, attachedImages),
+                category = category,
+                isPinned = isPinned
             )
+            val meta = existingMeta.copy(
+                isFavorite = isFavorite,
+                folder = folder.trim().ifBlank { "General" },
+                tagsCsv = tagsText.trim(),
+                fileAttachments = fileAttachments
+            )
+            if (onSaveWithMeta != null) onSaveWithMeta(entity, meta) else onSave(entity)
         }
     }
 
@@ -639,7 +832,41 @@ fun NoteEditorSheet(
                     ) {
                         Icon(Icons.Rounded.Image, contentDescription = "Attach image", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
+                    IconButton(
+                        onClick = { filePicker.launch(arrayOf("*/*")) }
+                    ) {
+                        Icon(Icons.Rounded.AttachFile, contentDescription = "Attach file", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Dictate your note...")
+                                }
+                                voiceDictationLauncher.launch(intent)
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Mic, contentDescription = "Voice to text", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { isFavorite = !isFavorite }) {
+                        Icon(
+                            if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Favorite note",
+                            tint = if (isFavorite) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
+            }
+
+            if (hasUnsavedChanges) {
+                Text(
+                    "Draft ready to save • ${content.split(Regex("\\s+")).count { it.isNotBlank() }} words",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
 
             OutlinedTextField(
@@ -651,6 +878,29 @@ fun NoteEditorSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("note_content_input")
             )
+
+            OutlinedTextField(
+                value = tagsText,
+                onValueChange = { tagsText = it },
+                label = { Text("Tags (comma-separated, e.g. exam, ideas)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (fileAttachments.isNotEmpty()) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fileAttachments.forEach { file ->
+                        FilterChip(
+                            selected = true,
+                            onClick = { fileAttachments = fileAttachments.filterNot { it.uri == file.uri } },
+                            leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                            trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = "Remove file", modifier = Modifier.size(14.dp)) },
+                            label = { Text(file.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
+                }
+            }
 
             // Attached Image Previews
             if (attachedImages.isNotEmpty()) {
@@ -689,7 +939,7 @@ fun NoteEditorSheet(
 
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("General", "Work", "Study", "Ideas", "Personal").forEach { cat ->
-                    FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+                    FilterChip(selected = category == cat, onClick = { category = cat; folder = cat }, label = { Text(cat) })
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -843,14 +1093,32 @@ fun AlarmEditorSheet(
     var label by remember { mutableStateOf(existing?.label ?: "Morning Alarm") }
     var hour by remember { mutableIntStateOf(existing?.hour ?: 6) }
     var minute by remember { mutableIntStateOf(existing?.minute ?: 0) }
-    var soundKey by remember { mutableStateOf(existing?.soundKey ?: "alarm") }
     var vibrate by remember { mutableStateOf(existing?.vibrateEnabled ?: true) }
     var smartWake by remember { mutableStateOf(initialSmartWake) }
     var snoozeMinutes by remember { mutableIntStateOf(existing?.snoozeMinutes ?: 5) }
+    var selectedSoundKey by remember {
+        mutableStateOf(existing?.soundKey.orEmpty().ifBlank { CustomRingtoneHelper.DEFAULT_ALARM_SOUND })
+    }
+    var previewingSoundKey by remember { mutableStateOf<String?>(null) }
     var selectedDays by remember {
         mutableStateOf(
             existing?.repeatDaysCsv.orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
         )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { CustomRingtoneHelper.stopSound() }
+    }
+
+    val alarmAudioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            selectedSoundKey = uri.toString()
+        }
     }
 
     ModalBottomSheet(
@@ -933,47 +1201,85 @@ fun AlarmEditorSheet(
                     }
                 }
             }
-            SoundPickerSection(
-                title = "Alarm Sound / Custom Audio File",
-                selectedSoundKey = soundKey,
-                builtIns = listOf(
-                    "alarm" to "Classic Alarm",
-                    "gentle_dawn" to "Gentle Dawn",
-                    "bell" to "Twin Bell",
-                    "ring" to "Classic Ring",
-                    "chime" to "Morning Chime"
-                ),
-                isAlarm = true,
-                onSelectSound = { soundKey = it }
-            )
             Text("Snooze Duration", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 10, 15, 20).forEach { mins ->
                     FilterChip(selected = snoozeMinutes == mins, onClick = { snoozeMinutes = mins }, label = { Text("$mins min") })
                 }
             }
+            Text("Alarm Ringtone", style = MaterialTheme.typography.titleSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CustomRingtoneHelper.ALARM_SOUNDS.forEach { opt ->
+                    val selected = selectedSoundKey == opt.key
+                    val playing = previewingSoundKey == opt.key
+                    Surface(
+                        onClick = { selectedSoundKey = opt.key },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(opt.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(opt.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (playing) {
+                                        CustomRingtoneHelper.stopSound()
+                                        previewingSoundKey = null
+                                    } else {
+                                        previewingSoundKey = opt.key
+                                        CustomRingtoneHelper.playPreview(context, opt.key, isAlarm = true) {
+                                            previewingSoundKey = null
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Stop preview" else "Preview ${opt.title}",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { alarmAudioPicker.launch(arrayOf("audio/*")) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (CustomRingtoneHelper.isCustomUri(selectedSoundKey)) "Custom Audio Selected (Tap to Change)" else "Choose Any Audio File from Phone")
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Smart Wake-up", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text("Gradually increase alarm volume over 25s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Smart Wake-up", style = MaterialTheme.typography.bodyLarge)
+                    Text("Gradually raise ringtone volume", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = smartWake, onCheckedChange = { smartWake = it }, modifier = Modifier.testTag("alarm_smart_wake_switch"))
+                Switch(checked = smartWake, onCheckedChange = { smartWake = it })
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text("Vibration", style = MaterialTheme.typography.bodyLarge)
                 Switch(checked = vibrate, onCheckedChange = { vibrate = it })
             }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = { CustomRingtoneHelper.stopSound(); onDismiss() }) { Text("Cancel") }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = {
+                        CustomRingtoneHelper.stopSound()
                         val updated = (existing ?: AlarmEntity(hour = hour, minute = minute)).copy(
                             label = label.trim().ifBlank { "Alarm" },
                             hour = hour,
                             minute = minute,
                             repeatDaysCsv = selectedDays.sorted().joinToString(","),
-                            soundKey = soundKey,
+                            soundKey = selectedSoundKey,
                             vibrateEnabled = vibrate,
                             snoozeMinutes = snoozeMinutes,
                             isEnabled = true
@@ -986,107 +1292,6 @@ fun AlarmEditorSheet(
                     },
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Save Alarm") }
-            }
-        }
-    }
-}
-
-@Composable
-fun SoundPickerSection(
-    title: String,
-    selectedSoundKey: String,
-    builtIns: List<Pair<String, String>>,
-    isAlarm: Boolean,
-    onSelectSound: (String) -> Unit
-) {
-    val context = LocalContext.current
-    var isPreviewing by remember { mutableStateOf(false) }
-
-    val audioPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            val persistedKey = CustomRingtoneHelper.importAndPersistCustomAudio(
-                context = context,
-                uri = uri,
-                subDir = if (isAlarm) "alarm_audio" else "reminder_audio"
-            )
-            onSelectSound(persistedKey)
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { CustomRingtoneHelper.stopSound() }
-    }
-
-    val isCustomSelected = CustomRingtoneHelper.isCustomUri(selectedSoundKey)
-    val selectedLabel = remember(selectedSoundKey) {
-        CustomRingtoneHelper.labelFor(context, selectedSoundKey)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            builtIns.forEach { (k, label) ->
-                FilterChip(
-                    selected = selectedSoundKey == k,
-                    onClick = {
-                        CustomRingtoneHelper.stopSound()
-                        isPreviewing = false
-                        onSelectSound(k)
-                    },
-                    label = { Text(label) }
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedButton(
-                onClick = {
-                    CustomRingtoneHelper.stopSound()
-                    isPreviewing = false
-                    audioPicker.launch(arrayOf("audio/*"))
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("pick_custom_ringtone_button")
-            ) {
-                Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (isCustomSelected) selectedLabel else if (isAlarm) "Pick Any Audio File" else "Pick from Mobile",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                IconButton(
-                    onClick = {
-                        if (isPreviewing) {
-                            CustomRingtoneHelper.stopSound()
-                            isPreviewing = false
-                        } else {
-                            CustomRingtoneHelper.playPreview(context, selectedSoundKey, isAlarm = isAlarm)
-                            isPreviewing = true
-                        }
-                    },
-                    modifier = Modifier.testTag("preview_ringtone_button")
-                ) {
-                    Icon(
-                        imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPreviewing) "Stop preview" else "Preview sound",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
             }
         }
     }

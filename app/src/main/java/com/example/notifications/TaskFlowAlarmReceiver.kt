@@ -17,9 +17,9 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra(TaskFlowScheduler.EXTRA_ID, 0)
         val title = intent.getStringExtra(TaskFlowScheduler.EXTRA_TITLE) ?: "RR REMINDER"
         val body = intent.getStringExtra(TaskFlowScheduler.EXTRA_BODY) ?: ""
-        val sound = intent.getStringExtra(TaskFlowScheduler.EXTRA_SOUND) ?: "default"
         val vibrate = intent.getBooleanExtra(TaskFlowScheduler.EXTRA_VIBRATE, true)
         val snoozeMin = intent.getIntExtra(TaskFlowScheduler.EXTRA_SNOOZE_MIN, 5)
+        val extraSoundKey = intent.getStringExtra(TaskFlowScheduler.EXTRA_SOUND_KEY).orEmpty()
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -31,15 +31,24 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
                 val db = TaskFlowDatabase.getInstance(context)
                 when (type) {
                     TaskFlowScheduler.TYPE_REMINDER -> {
+                        val reminder = db.reminderDao().getById(id)
+                        val resolvedSound = extraSoundKey.ifBlank {
+                            reminder?.soundKey.orEmpty().ifBlank { prefs.defaultSoundKey }
+                        }
+                        CustomRingtoneHelper.playAlertSound(
+                            context = context,
+                            soundKey = resolvedSound,
+                            isAlarm = false,
+                            loop = false
+                        )
                         NotificationHelper.showReminderNotification(
                             context = context,
                             reminderId = id,
                             title = title,
                             body = body,
-                            soundKey = sound,
-                            hidePreview = prefs.privacyHidePreviews
+                            hidePreview = prefs.privacyHidePreviews,
+                            soundKey = resolvedSound
                         )
-                        val reminder = db.reminderDao().getById(id)
                         if (reminder != null && reminder.recurrence != "NONE" && !reminder.isCompleted) {
                             val nextTime = TimeUtils.nextRecurrenceMillis(reminder.triggerAtMillis, reminder.recurrence)
                             if (nextTime != null) {
@@ -54,20 +63,30 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
                         }
                     }
                     TaskFlowScheduler.TYPE_ALARM -> {
+                        val alarm = db.alarmDao().getById(id)
                         val smartWakeIds = prefs.smartWakeAlarmIdsCsv
-                            .split(",")
-                            .mapNotNull { it.trim().toIntOrNull() }
-                            .toSet()
+                            .split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                        val isSmartWake = id in smartWakeIds
+                        val resolvedSound = extraSoundKey.ifBlank { alarm?.soundKey.orEmpty() }
+                        runCatching {
+                            UserPreferencesRepository(context).appendAlarmHistoryEvent(id, title, "Fired")
+                        }
+                        CustomRingtoneHelper.playAlertSound(
+                            context = context,
+                            soundKey = resolvedSound,
+                            isAlarm = true,
+                            loop = true,
+                            smartWake = isSmartWake
+                        )
                         NotificationHelper.showAlarmNotification(
                             context = context,
                             alarmId = id,
                             label = title,
-                            soundKey = sound,
                             vibrate = vibrate && prefs.vibrationEnabled,
                             snoozeMinutes = snoozeMin,
-                            smartWake = id in smartWakeIds
+                            soundKey = resolvedSound,
+                            smartWake = isSmartWake
                         )
-                        val alarm = db.alarmDao().getById(id)
                         if (alarm != null && alarm.isEnabled) {
                             if (alarm.repeatDaysCsv.isNotBlank()) {
                                 TaskFlowScheduler.scheduleAlarm(context, alarm)
@@ -77,6 +96,14 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
                         }
                     }
                     TaskFlowScheduler.TYPE_TIMER -> {
+                        val timerSound = extraSoundKey.ifBlank { prefs.defaultTimerSoundKey }
+                            .ifBlank { "reminder_rapid_beep" }
+                        CustomRingtoneHelper.playAlertSound(
+                            context = context,
+                            soundKey = timerSound,
+                            isAlarm = false,
+                            loop = false
+                        )
                         NotificationHelper.showTimerFinishedNotification(context, title, body)
                     }
                 }

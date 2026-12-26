@@ -520,6 +520,7 @@ fun AccentBadge(
 @Composable
 fun PriorityPill(priority: String, modifier: Modifier = Modifier) {
     val (bg, fg, label) = when (priority.uppercase()) {
+        "URGENT" -> Triple(Color(0xFFFEE2E2), Color(0xFFDC2626), "Urgent")
         "HIGH" -> Triple(DangerSoft, DangerRose, "High")
         "LOW" -> Triple(SuccessSoft, SuccessEmerald, "Low")
         else -> Triple(WarningSoft, WarningAmber, "Medium")

@@ -11,6 +11,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import java.util.Locale
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -45,8 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -61,6 +60,8 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,7 +80,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,7 +110,6 @@ import com.example.ui.theme.VioletAccent
 import com.example.ui.theme.taskFlowHeroGradient
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.PendingConfirmation
-import java.util.Locale
 
 private data class SuggestedCommand(
     val label: String,
@@ -131,99 +130,80 @@ fun AiAssistantScreen(
     onDismissError: () -> Unit,
     language: String = "English",
     onLanguageChange: (String) -> Unit = {},
-    latestSpokenReply: Pair<Long, String>? = null,
     heyReminderEnabled: Boolean = true,
-    onToggleHeyReminder: (Boolean) -> Unit = {}
+    onToggleHeyReminder: (Boolean) -> Unit = {},
+    latestSpokenReply: Pair<Long, String>? = null,
+    onSpokenConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
-    var isSpeaking by remember { mutableStateOf(false) }
-    var ttsEnabled by remember { mutableStateOf(true) }
     var voiceStatus by remember { mutableStateOf<String?>(null) }
-    var lastSpokenTs by remember { mutableLongStateOf(0L) }
+    var voiceReplyEnabled by remember { mutableStateOf(true) }
+    var isSpeaking by remember { mutableStateOf(false) }
+    var ttsReady by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     val speechLocaleTag = if (language.equals("Hindi", ignoreCase = true)) "hi-IN" else "en-IN"
-    val ttsLocale = remember(speechLocaleTag) { Locale.forLanguageTag(speechLocaleTag) }
+    val ttsLocale = remember(language) {
+        if (language.equals("Hindi", ignoreCase = true)) Locale("hi", "IN") else Locale("en", "IN")
+    }
 
-    var ttsReady by remember { mutableStateOf(false) }
-    val tts = remember(context) {
-        var instance: TextToSpeech? = null
-        instance = TextToSpeech(context.applicationContext) { status ->
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                try {
-                    instance?.setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                } catch (_: Exception) {}
                 ttsReady = true
-                instance?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) { isSpeaking = true }
-                    override fun onDone(utteranceId: String?) { isSpeaking = false }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { isSpeaking = false }
-                })
             }
         }
-        instance
-    }
-
-    fun selectBestTtsLocale() {
-        try {
-            val result = tts.isLanguageAvailable(ttsLocale)
-            when {
-                result >= TextToSpeech.LANG_AVAILABLE -> tts.language = ttsLocale
-                tts.isLanguageAvailable(Locale.US) >= TextToSpeech.LANG_AVAILABLE -> tts.language = Locale.US
-                else -> tts.language = Locale.getDefault()
-            }
-        } catch (_: Exception) {}
-    }
-
-    DisposableEffect(tts) {
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) { isSpeaking = true }
+            override fun onDone(utteranceId: String?) { isSpeaking = false }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { isSpeaking = false }
+        })
+        ttsEngine = engine
         onDispose {
-            try {
-                tts.stop()
-                tts.shutdown()
-            } catch (_: Exception) {
-            }
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+            ttsEngine = null
         }
     }
 
     LaunchedEffect(ttsReady, ttsLocale) {
-        if (ttsReady) {
-            selectBestTtsLocale()
+        if (!ttsReady) return@LaunchedEffect
+        val engine = ttsEngine ?: return@LaunchedEffect
+        val res = engine.setLanguage(ttsLocale)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            engine.setLanguage(Locale.getDefault())
         }
+        engine.setSpeechRate(1.0f)
+        engine.setPitch(1.02f)
     }
 
-    fun speakText(text: String) {
-        if (!ttsEnabled || !ttsReady || text.isBlank()) return
-        try {
-            selectBestTtsLocale()
-            tts.speak(text.take(600), TextToSpeech.QUEUE_FLUSH, null, "tf_${System.currentTimeMillis()}")
-        } catch (_: Exception) {
-            isSpeaking = false
-        }
+    fun speakOut(rawText: String) {
+        val engine = ttsEngine ?: return
+        if (!ttsReady) return
+        val spoken = rawText
+            .replace(Regex("[•♪*_#]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (spoken.isBlank()) return
+        val uttId = "rr_ai_${System.currentTimeMillis()}"
+        engine.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, uttId)
     }
 
     fun stopSpeaking() {
-        try {
-            tts.stop()
-        } catch (_: Exception) {
-        } finally {
-            isSpeaking = false
-        }
+        runCatching { ttsEngine?.stop() }
+        isSpeaking = false
     }
 
-    LaunchedEffect(latestSpokenReply, ttsEnabled, ttsReady) {
+    LaunchedEffect(latestSpokenReply, ttsReady, voiceReplyEnabled) {
         val pair = latestSpokenReply ?: return@LaunchedEffect
-        if (pair.first > lastSpokenTs) {
-            lastSpokenTs = pair.first
-            speakText(pair.second)
+        if (voiceReplyEnabled && ttsReady) {
+            speakOut(pair.second)
         }
+        onSpokenConsumed()
     }
 
     fun buildSpeechIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -326,7 +306,6 @@ fun AiAssistantScreen(
     }
 
     fun beginListening() {
-        stopSpeaking()
         if (speechRecognizer == null) {
             launchSystemVoiceDialog()
             return
@@ -352,7 +331,7 @@ fun AiAssistantScreen(
         }
     }
 
-    val active = isListening || uiState is AiUiState.Thinking || isSpeaking
+    val active = isListening || uiState is AiUiState.Thinking
     val inf = rememberInfiniteTransition(label = "aiWave")
     val ring1 by inf.animateFloat(
         initialValue = 1f,
@@ -387,6 +366,7 @@ fun AiAssistantScreen(
     }
 
     fun triggerMic() {
+        stopSpeaking()
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) {
             if (isListening) {
@@ -436,13 +416,12 @@ fun AiAssistantScreen(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (isListening) MaterialTheme.colorScheme.error else if (isSpeaking || uiState is AiUiState.Thinking) ElectricBlue else SuccessEmerald)
+                                    .background(if (isListening) MaterialTheme.colorScheme.error else if (uiState is AiUiState.Thinking) ElectricBlue else SuccessEmerald)
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 text = when {
                                     isListening -> "Listening..."
-                                    isSpeaking -> "Speaking reply..."
                                     uiState is AiUiState.Thinking -> "Thinking..."
                                     heyReminderEnabled -> "\"Hey Reminder\" • $language"
                                     else -> "Ready • $language"
@@ -454,6 +433,25 @@ fun AiAssistantScreen(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = {
+                            val next = !voiceReplyEnabled
+                            voiceReplyEnabled = next
+                            if (!next) stopSpeaking()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (voiceReplyEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.padding(end = 6.dp).minimumInteractiveComponentSize().testTag("ai_voice_reply_toggle")
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (voiceReplyEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                contentDescription = if (voiceReplyEnabled) "Mute RR AI voice replies" else "Unmute RR AI voice replies",
+                                tint = if (voiceReplyEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     Surface(
                         onClick = {
                             val next = if (language.equals("Hindi", true)) "English" else "Hindi"
@@ -469,19 +467,6 @@ fun AiAssistantScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            if (isSpeaking) stopSpeaking()
-                            ttsEnabled = !ttsEnabled
-                        },
-                        modifier = Modifier.testTag("ai_tts_toggle")
-                    ) {
-                        Icon(
-                            imageVector = if (ttsEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                            contentDescription = if (ttsEnabled) "Mute voice replies" else "Unmute voice replies",
-                            tint = if (ttsEnabled) ElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (messages.isNotEmpty()) {
@@ -666,16 +651,25 @@ fun AiAssistantScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text("RR AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                        if (ttsReady) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                                contentDescription = "Read message aloud",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .size(18.dp)
-                                                    .clickable { speakText(msg.text) }
-                                            )
+                                        Surface(
+                                            onClick = { speakOut(msg.text) },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Rounded.VolumeUp,
+                                                    contentDescription = "Read reply aloud",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text("Speak", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -735,6 +729,8 @@ fun AiAssistantScreen(
             }
         }
 
+
+
         if (isSpeaking) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -742,12 +738,16 @@ fun AiAssistantScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Speaking reply aloud...", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    OutlinedButton(onClick = { stopSpeaking() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Speaking reply aloud...", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(onClick = ::stopSpeaking, shape = RoundedCornerShape(10.dp)) {
                         Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Stop")

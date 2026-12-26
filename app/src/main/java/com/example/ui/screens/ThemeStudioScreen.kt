@@ -252,7 +252,7 @@ fun ThemeStudioScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        "Smart Wake-up • ${prefs.cardStyle.lowercase().replaceFirstChar { it.uppercase() }} cards",
+                                        "Custom ringtones • ${prefs.cardStyle.lowercase().replaceFirstChar { it.uppercase() }} cards",
                                         color = Color.White.copy(alpha = 0.8f),
                                         style = MaterialTheme.typography.labelSmall
                                     )

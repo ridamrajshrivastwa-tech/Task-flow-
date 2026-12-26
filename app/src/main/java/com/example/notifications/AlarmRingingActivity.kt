@@ -79,7 +79,19 @@ class AlarmRingingActivity : ComponentActivity() {
         val alarmId = intent.getIntExtra(EXTRA_ALARM_ID, 0)
         val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { "RR REMINDER Alarm" }
         val snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE_MIN, 5).coerceAtLeast(1)
+        val soundKey = intent.getStringExtra(EXTRA_SOUND_KEY).orEmpty()
         val smartWake = intent.getBooleanExtra(EXTRA_SMART_WAKE, false)
+        val soundTitle = CustomRingtoneHelper.displayTitle(soundKey, isAlarm = true)
+
+        if (CustomRingtoneHelper.currentlyPlayingKey() == null) {
+            CustomRingtoneHelper.playAlertSound(
+                context = this,
+                soundKey = soundKey,
+                isAlarm = true,
+                loop = true,
+                smartWake = smartWake
+            )
+        }
 
         setContent {
             TaskFlowTheme(themeMode = "BLUE_PURPLE") {
@@ -143,7 +155,7 @@ class AlarmRingingActivity : ComponentActivity() {
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
                             ) {
                                 Text(
-                                    text = if (smartWake) "Smart Wake-up • Gradual Volume" else "RR REMINDER",
+                                    text = "RR REMINDER",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
@@ -198,6 +210,19 @@ class AlarmRingingActivity : ComponentActivity() {
                                 color = Color.White,
                                 textAlign = TextAlign.Center
                             )
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                            ) {
+                                Text(
+                                    text = if (smartWake) "Smart Wake • ♪ $soundTitle" else "♪ $soundTitle",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
                         }
 
                         Row(
@@ -262,7 +287,12 @@ class AlarmRingingActivity : ComponentActivity() {
         CustomRingtoneHelper.stopSound()
         NotificationHelper.cancelNotification(this, 40_000 + alarmId)
         val appCtx = applicationContext
+        val alarmLabel = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { "Alarm" }
         CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                com.example.data.local.UserPreferencesRepository(appCtx)
+                    .appendAlarmHistoryEvent(alarmId, alarmLabel, "Snoozed (${snoozeMinutes}m)")
+            }
             val db = TaskFlowDatabase.getInstance(appCtx)
             val alarm = db.alarmDao().getById(alarmId)
             if (alarm != null) {
@@ -276,13 +306,29 @@ class AlarmRingingActivity : ComponentActivity() {
     private fun dismissAndFinish(alarmId: Int) {
         CustomRingtoneHelper.stopSound()
         NotificationHelper.cancelNotification(this, 40_000 + alarmId)
+        val appCtx = applicationContext
+        val alarmLabel = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { "Alarm" }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                com.example.data.local.UserPreferencesRepository(appCtx)
+                    .appendAlarmHistoryEvent(alarmId, alarmLabel, "Dismissed")
+            }
+        }
         finish()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            CustomRingtoneHelper.stopSound()
+        }
+        super.onDestroy()
     }
 
     companion object {
         const val EXTRA_ALARM_ID = "extra_alarm_id"
         const val EXTRA_LABEL = "extra_label"
         const val EXTRA_SNOOZE_MIN = "extra_snooze_min"
+        const val EXTRA_SOUND_KEY = "extra_sound_key"
         const val EXTRA_SMART_WAKE = "extra_smart_wake"
     }
 }

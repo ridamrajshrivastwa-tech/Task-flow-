@@ -8,9 +8,12 @@ import com.example.ai.TaskFlowAiEngine
 import com.example.data.local.AiMessageEntity
 import com.example.data.local.AlarmEntity
 import com.example.data.local.CalendarEventEntity
+import com.example.data.local.HabitEntity
 import com.example.data.local.NoteEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
+import com.example.data.weather.WorldCityCatalog
+import com.example.notifications.CustomRingtoneHelper
 import com.example.util.TimeUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -56,9 +59,14 @@ class AiAssistantViewModel(
     val latestSpokenReply: StateFlow<Pair<Long, String>?> = _latestSpokenReply.asStateFlow()
 
     private fun emitSpoken(text: String) {
-        if (text.isNotBlank()) {
-            _latestSpokenReply.value = System.currentTimeMillis() to text
+        val clean = text.trim()
+        if (clean.isNotEmpty()) {
+            _latestSpokenReply.value = System.currentTimeMillis() to clean
         }
+    }
+
+    fun clearSpokenReply() {
+        _latestSpokenReply.value = null
     }
 
     fun sendCommand(
@@ -67,6 +75,7 @@ class AiAssistantViewModel(
         onStartTimerRequested: () -> Unit = {},
         onStartMeditationRequested: () -> Unit = {},
         onShowWeatherRequested: () -> Unit = {},
+        onShowWeatherCity: (String) -> Unit = {},
         onShowHabitsRequested: () -> Unit = {}
     ) {
         val raw = text.trim()
@@ -112,6 +121,7 @@ class AiAssistantViewModel(
                     onStartTimerRequested = onStartTimerRequested,
                     onStartMeditationRequested = onStartMeditationRequested,
                     onShowWeatherRequested = onShowWeatherRequested,
+                    onShowWeatherCity = onShowWeatherCity,
                     onShowHabitsRequested = onShowHabitsRequested
                 )
             } catch (e: CancellationException) {
@@ -130,6 +140,7 @@ class AiAssistantViewModel(
                         onStartTimerRequested = onStartTimerRequested,
                         onStartMeditationRequested = onStartMeditationRequested,
                         onShowWeatherRequested = onShowWeatherRequested,
+                        onShowWeatherCity = onShowWeatherCity,
                         onShowHabitsRequested = onShowHabitsRequested
                     )
                 } else {
@@ -150,15 +161,16 @@ class AiAssistantViewModel(
                     onStartTimerRequested = onStartTimerRequested,
                     onStartMeditationRequested = onStartMeditationRequested,
                     onShowWeatherRequested = onShowWeatherRequested,
+                    onShowWeatherCity = onShowWeatherCity,
                     onShowHabitsRequested = onShowHabitsRequested
                 )
             }
         }
     }
 
-    private suspend fun reply(text: String, actionSummary: String = "", speakText: String = text) {
+    private suspend fun reply(text: String, actionSummary: String = "", speak: Boolean = true) {
         mainViewModel.repository.saveAiMessage(isUser = false, text = text, actionSummary = actionSummary)
-        emitSpoken(speakText)
+        if (speak) emitSpoken(text)
     }
 
     private suspend fun handleParsedCommand(
@@ -172,6 +184,7 @@ class AiAssistantViewModel(
         onStartTimerRequested: () -> Unit,
         onStartMeditationRequested: () -> Unit = {},
         onShowWeatherRequested: () -> Unit = {},
+        onShowWeatherCity: (String) -> Unit = {},
         onShowHabitsRequested: () -> Unit = {}
     ) {
         when (cmd.actionType) {
@@ -185,7 +198,10 @@ class AiAssistantViewModel(
                         triggerAtMillis = trigger,
                         recurrence = cmd.recurrence,
                         priority = cmd.priority,
-                        category = cmd.category
+                        category = cmd.category,
+                        soundKey = mainViewModel.preferences.value.defaultSoundKey
+                            .takeIf { it.isNotBlank() && it != "default" }
+                            ?: CustomRingtoneHelper.DEFAULT_REMINDER_SOUND
                     )
                 )
                 reply(cmd.replyText, "Reminder added: ${cmd.title} • ${TimeUtils.formatShortDateTime(trigger)}")
@@ -205,7 +221,7 @@ class AiAssistantViewModel(
                         label = cmd.title.ifBlank { "Alarm" },
                         hour = cmd.hour,
                         minute = cmd.minute,
-                        soundKey = "alarm"
+                        soundKey = CustomRingtoneHelper.DEFAULT_ALARM_SOUND
                     )
                 )
                 reply(cmd.replyText, "Alarm set: ${TimeUtils.formatTime12h(cmd.hour, cmd.minute)}")
@@ -300,8 +316,7 @@ class AiAssistantViewModel(
                     val contentText = match.content.ifBlank { "(This note is empty.)" }
                     reply(
                         text = "${match.title}\n\n$contentText",
-                        actionSummary = "Reading note aloud",
-                        speakText = "${match.title}. $contentText"
+                        actionSummary = "Matched note"
                     )
                 } else {
                     reply("You don't have any saved notes yet.")
@@ -406,12 +421,44 @@ class AiAssistantViewModel(
                 onStartMeditationRequested()
             }
             "SHOW_WEATHER" -> {
-                reply(cmd.replyText.ifBlank { "Opening Weather." }, "Launching Weather")
+                val city = cmd.targetQuery.trim()
+                if (city.isNotBlank()) {
+                    onShowWeatherCity(city)
+                    reply("Showing live weather for $city.", "Weather: $city")
+                } else {
+                    reply(cmd.replyText.ifBlank { "Opening Weather." }, "Launching Weather")
+                }
                 onShowWeatherRequested()
             }
             "SHOW_HABITS" -> {
                 reply(cmd.replyText.ifBlank { "Opening Habit Tracker." }, "Launching Habits")
                 onShowHabitsRequested()
+            }
+            "ADD_HABIT" -> {
+                val habitName = cmd.title.trim().ifBlank { "Daily Habit" }
+                mainViewModel.repository.saveHabit(HabitEntity(name = habitName))
+                reply("Added habit \"$habitName\" to your tracker.", "Habit added: $habitName")
+            }
+            "WORLD_CLOCK_TIME" -> {
+                val q = cmd.targetQuery.ifBlank { cmd.title }.trim()
+                val match = WorldCityCatalog.cities.firstOrNull {
+                    it.city.contains(q, ignoreCase = true) ||
+                        q.contains(it.city, ignoreCase = true) ||
+                        it.country.contains(q, ignoreCase = true)
+                }
+                if (match != null) {
+                    val info = TimeUtils.worldClockInfo(match.timeZoneId, use24h = mainViewModel.preferences.value.use24HourClock)
+                    reply(
+                        "It is currently ${info.timeText} (${info.dateText}) in ${match.city}, ${match.country} (${info.offsetLabel} vs IST).",
+                        "World Clock: ${match.city}"
+                    )
+                } else {
+                    val ist = TimeUtils.worldClockInfo(TimeUtils.INDIA_TIME_ZONE.id, use24h = mainViewModel.preferences.value.use24HourClock)
+                    reply(
+                        "Right now in India (IST) it is ${ist.timeText}. Try asking about London, Tokyo, Dubai, New York, or Singapore!",
+                        "IST: ${ist.timeText}"
+                    )
+                }
             }
             else -> {
                 reply(cmd.replyText)
@@ -599,8 +646,24 @@ class AiAssistantViewModel(
             return when {
                 "meditat" in lower || "breath" in lower || "relax" in lower || "calm" in lower || "dhyan" in lower ->
                     base("START_MEDITATION", "Meditation", reply = "Opening Meditation Sanctuary for you.")
-                "weather" in lower || "forecast" in lower || "temperature" in lower || "mausam" in lower || "barish" in lower ->
-                    base("SHOW_WEATHER", "Weather", reply = "Opening live Weather forecast.")
+                Regex("\\btime in\\s+([a-zA-Z\\s]{2,25})").containsMatchIn(lower) -> {
+                    val city = Regex("\\btime in\\s+([a-zA-Z\\s]{2,25})").find(input)?.groupValues?.get(1)?.trim(' ', '?', '.', ',') ?: ""
+                    base("WORLD_CLOCK_TIME", title = city, target = city, reply = "Checking time in $city.")
+                }
+                "weather" in lower || "forecast" in lower || "temperature" in lower || "mausam" in lower || "barish" in lower -> {
+                    val cityMatch = Regex("(?:weather|forecast|temperature|mausam)\\s+(?:in|of|for)\\s+([a-zA-Z\\s]{2,25})", RegexOption.IGNORE_CASE).find(input)
+                        ?: Regex("(?:show|check|get)?\\s*([a-zA-Z\\s]{2,20})\\s+(?:weather|forecast|mausam)", RegexOption.IGNORE_CASE).find(input)
+                    val rawCity = cityMatch?.groupValues?.get(1)?.trim(' ', '?', '.', ',')
+                        ?.replace(Regex("^(show|check|get|open|live|the|today|my|in|for|of)\\s+", RegexOption.IGNORE_CASE), "")
+                        ?.trim() ?: ""
+                    val validCity = rawCity.takeIf { it.length >= 2 && it.lowercase() !in setOf("the", "live", "today", "my", "open", "show", "check", "me") } ?: ""
+                    base("SHOW_WEATHER", title = validCity.ifBlank { "Weather" }, target = validCity, reply = if (validCity.isNotBlank()) "Opening live weather for $validCity." else "Opening live Weather forecast.")
+                }
+                ("add" in lower || "create" in lower || "new" in lower || "start" in lower || "track" in lower) && "habit" in lower -> {
+                    val name = input.replace(Regex("\\b(add|create|new|start|track|a|my|daily|habit|to|for|please)\\b", RegexOption.IGNORE_CASE), " ")
+                        .replace(Regex("\\s+"), " ").trim(' ', ',', '.', ':', '-').ifBlank { "Daily Habit" }
+                    base("ADD_HABIT", title = name, reply = "Adding habit \"$name\".")
+                }
                 "habit" in lower || "streak" in lower ->
                     base("SHOW_HABITS", "Habits", reply = "Opening your Habit Tracker.")
                 "pause timer" in lower || "stop timer" in lower ->

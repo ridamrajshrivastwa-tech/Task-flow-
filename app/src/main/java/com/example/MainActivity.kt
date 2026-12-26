@@ -27,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.data.local.BrahmastraCodec
 import com.example.notifications.NotificationHelper
 import com.example.ui.components.AlarmEditorSheet
 import com.example.ui.components.CreateType
@@ -160,6 +161,7 @@ private fun TaskFlowAppHost(
     val focusSessions by mainVm.focusSessions.collectAsStateWithLifecycle()
     val worldClocks by mainVm.worldClocks.collectAsStateWithLifecycle()
     val timerState by mainVm.timerState.collectAsStateWithLifecycle()
+    val multiTimers by mainVm.multiTimers.collectAsStateWithLifecycle()
     val stopwatchState by mainVm.stopwatchState.collectAsStateWithLifecycle()
     val focusState by mainVm.focusState.collectAsStateWithLifecycle()
     val weatherState by weatherVm.state.collectAsStateWithLifecycle()
@@ -167,6 +169,12 @@ private fun TaskFlowAppHost(
     val aiUiState by aiVm.uiState.collectAsStateWithLifecycle()
     val pendingConfirm by aiVm.pendingConfirmation.collectAsStateWithLifecycle()
     val latestSpokenReply by aiVm.latestSpokenReply.collectAsStateWithLifecycle()
+
+    val taskMetaMap = remember(prefs.taskMetaJson) { BrahmastraCodec.decodeTaskMetaMap(prefs.taskMetaJson) }
+    val noteMetaMap = remember(prefs.noteMetaJson) { BrahmastraCodec.decodeNoteMetaMap(prefs.noteMetaJson) }
+    val habitMetaMap = remember(prefs.habitMetaJson) { BrahmastraCodec.decodeHabitMetaMap(prefs.habitMetaJson) }
+    val alarmHistory = remember(prefs.alarmHistoryJson) { BrahmastraCodec.decodeAlarmHistory(prefs.alarmHistoryJson) }
+    val bedtimeSchedule = remember(prefs.bedtimeScheduleJson) { BrahmastraCodec.decodeBedtime(prefs.bedtimeScheduleJson) }
 
     var showQuickAdd by remember { mutableStateOf(false) }
     var activeCreator by remember { mutableStateOf<CreateType?>(null) }
@@ -236,7 +244,18 @@ private fun TaskFlowAppHost(
                     focusState = focusState,
                     habits = habits,
                     habitLogs = habitLogs,
-                    focusSessions = focusSessions
+                    focusSessions = focusSessions,
+                    notes = notes,
+                    worldClocks = worldClocks,
+                    onQuickAdd = { typeKey ->
+                        activeCreator = when (typeKey) {
+                            "TASK" -> CreateType.TASK
+                            "NOTE" -> CreateType.NOTE
+                            "ALARM" -> CreateType.ALARM
+                            "REMINDER" -> CreateType.REMINDER
+                            else -> null
+                        }
+                    }
                 )
             }
             composable(TaskFlowRoutes.APPS) {
@@ -271,6 +290,10 @@ private fun TaskFlowAppHost(
                             onStartTimerRequested = { navController.navigate(TaskFlowRoutes.TIMER_STOPWATCH) },
                             onStartMeditationRequested = { navController.navigate(TaskFlowRoutes.MEDITATION) },
                             onShowWeatherRequested = { navController.navigate(TaskFlowRoutes.WEATHER) },
+                            onShowWeatherCity = { city ->
+                                mainVm.setSelectedWeatherCity(city)
+                                weatherVm.loadCity(city, forceRefresh = true)
+                            },
                             onShowHabitsRequested = { navController.navigate(TaskFlowRoutes.HABITS) }
                         )
                     },
@@ -280,9 +303,10 @@ private fun TaskFlowAppHost(
                     onDismissError = aiVm::dismissError,
                     language = prefs.language,
                     onLanguageChange = mainVm::setLanguage,
-                    latestSpokenReply = latestSpokenReply,
                     heyReminderEnabled = prefs.heyReminderEnabled,
-                    onToggleHeyReminder = mainVm::setHeyReminderEnabled
+                    onToggleHeyReminder = mainVm::setHeyReminderEnabled,
+                    latestSpokenReply = latestSpokenReply,
+                    onSpokenConsumed = aiVm::clearSpokenReply
                 )
             }
             composable(TaskFlowRoutes.PROFILE) {
@@ -299,7 +323,10 @@ private fun TaskFlowAppHost(
                     onSetLanguage = mainVm::setLanguage,
                     onSetPrivacyHide = mainVm::setPrivacyHidePreviews,
                     onSetUse24HourClock = mainVm::setUse24HourClock,
-                    onSetHeyReminderEnabled = mainVm::setHeyReminderEnabled
+                    onSetHeyReminderEnabled = mainVm::setHeyReminderEnabled,
+                    onSetDefaultAlarmSound = mainVm::setDefaultAlarmSoundKey,
+                    onSetDefaultTimerSound = mainVm::setDefaultTimerSoundKey,
+                    onSetDefaultTimerMinutes = mainVm::setDefaultTimerMinutes
                 )
             }
             composable(TaskFlowRoutes.TOOLS_HUB) {
@@ -318,11 +345,20 @@ private fun TaskFlowAppHost(
             composable(TaskFlowRoutes.MEDITATION) {
                 MeditationScreen(
                     favoritesCsv = prefs.meditationFavoritesCsv,
-                    savedMixesJson = prefs.meditationMixesJson,
-                    historyJson = prefs.meditationHistoryJson,
                     onToggleFavorite = mainVm::toggleMeditationFavorite,
-                    onSaveMixesJson = mainVm::setMeditationMixesJson,
+                    historyJson = prefs.meditationHistoryJson,
                     onSaveHistoryJson = mainVm::setMeditationHistoryJson,
+                    onScheduleDailyReminder = { hour, minute ->
+                        mainVm.attachReminderToItem(
+                            title = "Daily Meditation",
+                            description = "Take a calm moment to breathe & reset",
+                            category = "Personal",
+                            priority = "MEDIUM",
+                            recurrence = "DAILY",
+                            hour = hour,
+                            minute = minute
+                        )
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -341,7 +377,17 @@ private fun TaskFlowAppHost(
             composable(TaskFlowRoutes.TASKS) {
                 TasksScreen(
                     tasks = tasks,
+                    taskMetaMap = taskMetaMap,
                     onSave = mainVm::saveTask,
+                    onSaveWithMeta = mainVm::saveTaskWithMeta,
+                    onUpdateTaskMeta = mainVm::updateTaskMeta,
+                    onAttachReminder = { title, desc, cat, prio, rec ->
+                        mainVm.attachReminderToItem(title, desc, cat, prio, rec)
+                    },
+                    onStartFocusForTask = { _ ->
+                        mainVm.configureFocus("WORK", prefs.dailyFocusTargetMinutes.coerceIn(15, 60))
+                        navController.navigate(TaskFlowRoutes.FOCUS)
+                    },
                     onToggleComplete = mainVm::toggleTask,
                     onDelete = mainVm::deleteTask,
                     onBack = { navController.popBackStack() }
@@ -355,6 +401,10 @@ private fun TaskFlowAppHost(
                     alarms = alarms,
                     smartWakeAlarmIds = smartWakeIds,
                     use24HourClock = prefs.use24HourClock,
+                    alarmHistory = alarmHistory,
+                    bedtimeSchedule = bedtimeSchedule,
+                    onSaveBedtime = mainVm::saveBedtimeSchedule,
+                    onClearAlarmHistory = mainVm::clearAlarmHistory,
                     onSave = mainVm::saveAlarm,
                     onSaveWithSmartWake = mainVm::saveAlarmWithSmartWake,
                     onToggle = mainVm::toggleAlarm,
@@ -373,7 +423,14 @@ private fun TaskFlowAppHost(
                     onLapStopwatch = mainVm::lapStopwatch,
                     onResetStopwatch = mainVm::resetStopwatch,
                     onBack = { navController.popBackStack() },
-                    initialTab = "TIMER"
+                    initialTab = "TIMER",
+                    multiTimers = multiTimers,
+                    onSetTimerSound = mainVm::setTimerSoundKey,
+                    onToggleTimerRepeat = mainVm::toggleTimerRepeat,
+                    onAddMultiTimer = mainVm::addMultiTimer,
+                    onToggleMultiTimer = mainVm::toggleMultiTimer,
+                    onResetMultiTimer = mainVm::resetMultiTimer,
+                    onDeleteMultiTimer = mainVm::deleteMultiTimer
                 )
             }
             composable(TaskFlowRoutes.STOPWATCH) {
@@ -387,7 +444,14 @@ private fun TaskFlowAppHost(
                     onLapStopwatch = mainVm::lapStopwatch,
                     onResetStopwatch = mainVm::resetStopwatch,
                     onBack = { navController.popBackStack() },
-                    initialTab = "STOPWATCH"
+                    initialTab = "STOPWATCH",
+                    multiTimers = multiTimers,
+                    onSetTimerSound = mainVm::setTimerSoundKey,
+                    onToggleTimerRepeat = mainVm::toggleTimerRepeat,
+                    onAddMultiTimer = mainVm::addMultiTimer,
+                    onToggleMultiTimer = mainVm::toggleMultiTimer,
+                    onResetMultiTimer = mainVm::resetMultiTimer,
+                    onDeleteMultiTimer = mainVm::deleteMultiTimer
                 )
             }
             composable(TaskFlowRoutes.WORLD_CLOCK) {
@@ -411,11 +475,18 @@ private fun TaskFlowAppHost(
                 }
                 NotesScreen(
                     notes = notes,
+                    noteMetaMap = noteMetaMap,
                     privateNotePin = prefs.privateNotePin,
                     lockedNoteIds = lockedNoteIds,
                     onSetPrivatePin = mainVm::setPrivateNotePin,
                     onToggleNoteLock = mainVm::toggleLockedNote,
                     onSave = mainVm::saveNote,
+                    onSaveWithMeta = mainVm::saveNoteWithMeta,
+                    onUpdateNoteMeta = mainVm::updateNoteMeta,
+                    onConvertNoteToTask = mainVm::convertNoteToTask,
+                    onAttachReminder = { title, desc, cat ->
+                        mainVm.attachReminderToItem(title, desc, cat)
+                    },
                     onTogglePin = mainVm::toggleNotePin,
                     onDelete = mainVm::deleteNote,
                     onBack = { navController.popBackStack() }
@@ -425,7 +496,13 @@ private fun TaskFlowAppHost(
                 HabitTrackerScreen(
                     habits = habits,
                     logs = habitLogs,
+                    habitMetaMap = habitMetaMap,
                     onSaveHabit = mainVm::saveHabit,
+                    onSaveHabitWithMeta = mainVm::saveHabitWithMeta,
+                    onAttachReminder = { title, desc ->
+                        mainVm.attachReminderToItem(title = title, description = desc, category = "Health", recurrence = "DAILY")
+                    },
+                    onCreateTaskFromHabit = mainVm::createTaskFromHabit,
                     onDeleteHabit = mainVm::deleteHabit,
                     onToggleLog = mainVm::toggleHabitLog,
                     onBack = { navController.popBackStack() }
@@ -528,11 +605,19 @@ private fun TaskFlowAppHost(
         )
         CreateType.TASK -> TaskEditorSheet(
             onDismiss = { activeCreator = null },
-            onSave = { mainVm.saveTask(it); activeCreator = null }
+            onSave = { mainVm.saveTask(it); activeCreator = null },
+            onSaveWithMeta = { task, meta ->
+                mainVm.saveTaskWithMeta(task, meta)
+                activeCreator = null
+            }
         )
         CreateType.NOTE -> NoteEditorSheet(
             onDismiss = { activeCreator = null },
-            onSave = { mainVm.saveNote(it); activeCreator = null }
+            onSave = { mainVm.saveNote(it); activeCreator = null },
+            onSaveWithMeta = { note, meta ->
+                mainVm.saveNoteWithMeta(note, meta)
+                activeCreator = null
+            }
         )
         CreateType.EVENT -> EventEditorSheet(
             onDismiss = { activeCreator = null },

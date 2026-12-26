@@ -192,7 +192,7 @@ fun OnboardingScreen(
                 badge = "Deep Focus & Habits",
                 badgeIcon = Icons.Rounded.Timer,
                 title = "Build Habits & Deep Focus",
-                description = "Stay consistent with habit streaks, Focus Room ambience, Meditation sound mixer, and live GPS weather alerts.",
+                description = "Stay consistent with habit streaks, Focus Room timer, Meditation sound mixer & real SFX, and live GPS weather alerts.",
                 imageRes = R.drawable.img_onboarding_focus
             )
         )

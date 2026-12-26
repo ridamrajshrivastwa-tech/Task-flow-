@@ -7,20 +7,28 @@ import com.example.data.cloud.BackupSnapshot
 import com.example.data.cloud.CloudSyncEngine
 import com.example.data.cloud.SyncBannerState
 import com.example.data.local.AlarmEntity
+import com.example.data.local.BedtimeSchedule
+import com.example.data.local.BrahmastraCodec
 import com.example.data.local.CalendarEventEntity
+import com.example.data.local.CustomMultiTimer
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
 import com.example.data.local.HabitLogEntity
+import com.example.data.local.HabitMeta
 import com.example.data.local.NoteEntity
+import com.example.data.local.NoteMeta
 import com.example.data.local.RecentlyDeletedEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.local.TaskFlowDatabase
+import com.example.data.local.TaskMeta
 import com.example.data.local.UserPreferences
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.local.WorldClockEntity
 import com.example.data.repository.TaskFlowRepository
+import com.example.notifications.CustomRingtoneHelper
 import com.example.notifications.TaskFlowScheduler
+import com.example.util.TimeUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +44,9 @@ data class TimerState(
     val remainingSeconds: Long = 20 * 60L,
     val isRunning: Boolean = false,
     val label: String = "Countdown Timer",
-    val isFinished: Boolean = false
+    val isFinished: Boolean = false,
+    val soundKey: String = "reminder_rapid_beep",
+    val repeat: Boolean = false
 )
 
 data class StopwatchState(
@@ -99,8 +109,103 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
     fun startCloudSync(uid: String) = syncEngine.startForUser(uid)
     fun stopCloudSync() = syncEngine.stop()
 
+    // --- Multiple Custom Timers ---
+    private val _multiTimers = MutableStateFlow<List<CustomMultiTimer>>(emptyList())
+    val multiTimers: StateFlow<List<CustomMultiTimer>> = _multiTimers.asStateFlow()
+    private var multiTimerJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val prefs = preferencesRepo.preferences.first()
+            _multiTimers.value = BrahmastraCodec.decodeMultiTimers(prefs.multiTimersJson)
+            _timerState.value = _timerState.value.copy(
+                soundKey = prefs.defaultTimerSoundKey.ifBlank { "reminder_rapid_beep" }
+            )
+        }
+    }
+
+    private fun persistMultiTimers(list: List<CustomMultiTimer>) {
+        viewModelScope.launch {
+            preferencesRepo.setMultiTimersJson(BrahmastraCodec.encodeMultiTimers(list))
+        }
+    }
+
+    private fun ensureMultiTimerTicker() {
+        if (multiTimerJob?.isActive == true) return
+        multiTimerJob = viewModelScope.launch {
+            while (_multiTimers.value.any { it.isRunning }) {
+                delay(1000L)
+                val updated = _multiTimers.value.map { t ->
+                    if (!t.isRunning) t
+                    else {
+                        val next = (t.remainingSeconds - 1L).coerceAtLeast(0L)
+                        if (next == 0L) {
+                            CustomRingtoneHelper.playAlertSound(appContext, t.soundKey, isAlarm = false, loop = false)
+                            if (t.repeat) {
+                                t.copy(remainingSeconds = t.totalSeconds, isRunning = true, isFinished = false)
+                            } else {
+                                t.copy(remainingSeconds = 0L, isRunning = false, isFinished = true)
+                            }
+                        } else {
+                            t.copy(remainingSeconds = next)
+                        }
+                    }
+                }
+                _multiTimers.value = updated
+            }
+            persistMultiTimers(_multiTimers.value)
+        }
+    }
+
+    fun addMultiTimer(label: String, totalSeconds: Long, soundKey: String, repeat: Boolean) {
+        val safeSec = totalSeconds.coerceAtLeast(5L)
+        val item = CustomMultiTimer(
+            id = "mt_${System.currentTimeMillis()}",
+            label = label.trim().ifBlank { "Timer" },
+            totalSeconds = safeSec,
+            remainingSeconds = safeSec,
+            isRunning = false,
+            soundKey = soundKey.ifBlank { "reminder_rapid_beep" },
+            repeat = repeat,
+            isFinished = false
+        )
+        val next = listOf(item) + _multiTimers.value
+        _multiTimers.value = next
+        persistMultiTimers(next)
+    }
+
+    fun toggleMultiTimer(id: String) {
+        val next = _multiTimers.value.map { t ->
+            if (t.id != id) t
+            else if (t.isRunning) t.copy(isRunning = false)
+            else t.copy(
+                remainingSeconds = if (t.remainingSeconds <= 0L) t.totalSeconds else t.remainingSeconds,
+                isRunning = true,
+                isFinished = false
+            )
+        }
+        _multiTimers.value = next
+        persistMultiTimers(next)
+        if (next.any { it.isRunning }) ensureMultiTimerTicker()
+    }
+
+    fun resetMultiTimer(id: String) {
+        val next = _multiTimers.value.map { t ->
+            if (t.id == id) t.copy(remainingSeconds = t.totalSeconds, isRunning = false, isFinished = false) else t
+        }
+        _multiTimers.value = next
+        persistMultiTimers(next)
+    }
+
+    fun deleteMultiTimer(id: String) {
+        val next = _multiTimers.value.filterNot { it.id == id }
+        _multiTimers.value = next
+        persistMultiTimers(next)
+    }
+
     override fun onCleared() {
         syncEngine.stop()
+        multiTimerJob?.cancel()
         super.onCleared()
     }
 
@@ -112,13 +217,25 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
     fun setTimerDuration(seconds: Long, label: String = "Countdown Timer") {
         timerJob?.cancel()
         TaskFlowScheduler.cancelTimer(appContext)
+        val prev = _timerState.value
         _timerState.value = TimerState(
             totalSeconds = seconds.coerceAtLeast(1L),
             remainingSeconds = seconds.coerceAtLeast(1L),
             isRunning = false,
             label = label,
-            isFinished = false
+            isFinished = false,
+            soundKey = prev.soundKey,
+            repeat = prev.repeat
         )
+    }
+
+    fun setTimerSoundKey(soundKey: String) {
+        _timerState.value = _timerState.value.copy(soundKey = soundKey)
+        viewModelScope.launch { preferencesRepo.setDefaultTimerSoundKey(soundKey) }
+    }
+
+    fun toggleTimerRepeat() {
+        _timerState.value = _timerState.value.copy(repeat = !_timerState.value.repeat)
     }
 
     fun startOrPauseTimer() {
@@ -130,18 +247,34 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
         } else {
             val remaining = if (current.remainingSeconds <= 0L) current.totalSeconds else current.remainingSeconds
             val endAt = System.currentTimeMillis() + remaining * 1000L
-            TaskFlowScheduler.scheduleTimer(appContext, endAt, current.label)
+            TaskFlowScheduler.scheduleTimer(appContext, endAt, current.label, current.soundKey)
             _timerState.value = current.copy(remainingSeconds = remaining, isRunning = true, isFinished = false)
             timerJob?.cancel()
             timerJob = viewModelScope.launch {
                 while (_timerState.value.remainingSeconds > 0L && _timerState.value.isRunning) {
                     delay(1000L)
-                    val next = (_timerState.value.remainingSeconds - 1L).coerceAtLeast(0L)
-                    _timerState.value = _timerState.value.copy(
-                        remainingSeconds = next,
-                        isRunning = next > 0L,
-                        isFinished = next == 0L
-                    )
+                    val cur = _timerState.value
+                    val next = (cur.remainingSeconds - 1L).coerceAtLeast(0L)
+                    if (next == 0L) {
+                        if (cur.repeat) {
+                            CustomRingtoneHelper.playAlertSound(appContext, cur.soundKey, isAlarm = false, loop = false)
+                            val nextEnd = System.currentTimeMillis() + cur.totalSeconds * 1000L
+                            TaskFlowScheduler.scheduleTimer(appContext, nextEnd, cur.label, cur.soundKey)
+                            _timerState.value = cur.copy(
+                                remainingSeconds = cur.totalSeconds,
+                                isRunning = true,
+                                isFinished = false
+                            )
+                        } else {
+                            _timerState.value = cur.copy(
+                                remainingSeconds = 0L,
+                                isRunning = false,
+                                isFinished = true
+                            )
+                        }
+                    } else {
+                        _timerState.value = cur.copy(remainingSeconds = next)
+                    }
                 }
             }
         }
@@ -264,7 +397,25 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
     fun deleteReminder(id: Int) = viewModelScope.launch { repository.deleteReminder(id) }
 
     fun saveTask(item: TaskEntity) = viewModelScope.launch { repository.saveTask(item) }
-    fun toggleTask(item: TaskEntity) = viewModelScope.launch { repository.toggleTaskComplete(item) }
+    fun saveTaskWithMeta(item: TaskEntity, meta: TaskMeta) = viewModelScope.launch {
+        val savedId = repository.saveTask(item)
+        val map = BrahmastraCodec.decodeTaskMetaMap(preferencesRepo.preferences.first().taskMetaJson).toMutableMap()
+        map[savedId] = meta
+        preferencesRepo.setTaskMetaJson(BrahmastraCodec.encodeTaskMetaMap(map))
+    }
+    fun updateTaskMeta(taskId: Int, meta: TaskMeta) = viewModelScope.launch {
+        val map = BrahmastraCodec.decodeTaskMetaMap(preferencesRepo.preferences.first().taskMetaJson).toMutableMap()
+        map[taskId] = meta
+        preferencesRepo.setTaskMetaJson(BrahmastraCodec.encodeTaskMetaMap(map))
+    }
+    fun toggleTask(item: TaskEntity) = viewModelScope.launch {
+        val willBeCompleted = !item.isCompleted
+        repository.toggleTaskComplete(item)
+        val map = BrahmastraCodec.decodeTaskMetaMap(preferencesRepo.preferences.first().taskMetaJson).toMutableMap()
+        val prev = map[item.id] ?: TaskMeta()
+        map[item.id] = prev.copy(completedAtMillis = if (willBeCompleted) System.currentTimeMillis() else null)
+        preferencesRepo.setTaskMetaJson(BrahmastraCodec.encodeTaskMetaMap(map))
+    }
     fun deleteTask(id: Int) = viewModelScope.launch { repository.deleteTask(id) }
 
     fun saveAlarm(item: AlarmEntity) = viewModelScope.launch { repository.saveAlarm(item) }
@@ -275,13 +426,118 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
     fun deleteEvent(id: Int) = viewModelScope.launch { repository.deleteEvent(id) }
 
     fun saveNote(item: NoteEntity) = viewModelScope.launch { repository.saveNote(item) }
+    fun saveNoteWithMeta(item: NoteEntity, meta: NoteMeta) = viewModelScope.launch {
+        val savedId = repository.saveNote(item)
+        val map = BrahmastraCodec.decodeNoteMetaMap(preferencesRepo.preferences.first().noteMetaJson).toMutableMap()
+        map[savedId] = meta
+        preferencesRepo.setNoteMetaJson(BrahmastraCodec.encodeNoteMetaMap(map))
+    }
+    fun updateNoteMeta(noteId: Int, meta: NoteMeta) = viewModelScope.launch {
+        val map = BrahmastraCodec.decodeNoteMetaMap(preferencesRepo.preferences.first().noteMetaJson).toMutableMap()
+        map[noteId] = meta
+        preferencesRepo.setNoteMetaJson(BrahmastraCodec.encodeNoteMetaMap(map))
+    }
     fun toggleNotePin(item: NoteEntity) = viewModelScope.launch { repository.toggleNotePin(item) }
     fun deleteNote(id: Int) = viewModelScope.launch { repository.deleteNote(id) }
 
     fun saveHabit(item: HabitEntity) = viewModelScope.launch { repository.saveHabit(item) }
+    fun saveHabitWithMeta(item: HabitEntity, meta: HabitMeta) = viewModelScope.launch {
+        val savedId = repository.saveHabit(item)
+        val map = BrahmastraCodec.decodeHabitMetaMap(preferencesRepo.preferences.first().habitMetaJson).toMutableMap()
+        map[savedId] = meta
+        preferencesRepo.setHabitMetaJson(BrahmastraCodec.encodeHabitMetaMap(map))
+    }
+    fun updateHabitMeta(habitId: Int, meta: HabitMeta) = viewModelScope.launch {
+        val map = BrahmastraCodec.decodeHabitMetaMap(preferencesRepo.preferences.first().habitMetaJson).toMutableMap()
+        map[habitId] = meta
+        preferencesRepo.setHabitMetaJson(BrahmastraCodec.encodeHabitMetaMap(map))
+    }
     fun deleteHabit(id: Int) = viewModelScope.launch { repository.deleteHabit(id) }
     fun toggleHabitLog(habitId: Int, dateKey: String, currentlyCompleted: Boolean) =
         viewModelScope.launch { repository.toggleHabitLog(habitId, dateKey, currentlyCompleted) }
+
+    // --- Cross-Feature Actions ---
+    fun convertNoteToTask(note: NoteEntity, customTitle: String? = null) = viewModelScope.launch {
+        val cleanBody = note.content
+            .lines()
+            .filterNot { it.trim().startsWith("[img]") || it.trim().startsWith("[[IMG:") }
+            .joinToString("\n")
+            .trim()
+        val taskId = repository.saveTask(
+            TaskEntity(
+                title = (customTitle ?: note.title).trim().ifBlank { "Task from Note" },
+                description = cleanBody.take(280),
+                priority = "MEDIUM",
+                category = note.category.ifBlank { "Personal" }
+            )
+        )
+        val map = BrahmastraCodec.decodeTaskMetaMap(preferencesRepo.preferences.first().taskMetaJson).toMutableMap()
+        map[taskId] = TaskMeta(linkedNoteId = note.id)
+        preferencesRepo.setTaskMetaJson(BrahmastraCodec.encodeTaskMetaMap(map))
+    }
+
+    fun attachReminderToItem(
+        title: String,
+        description: String = "",
+        category: String = "Personal",
+        priority: String = "MEDIUM",
+        recurrence: String = "NONE",
+        hour: Int = 9,
+        minute: Int = 0
+    ) = viewModelScope.launch {
+        val prefs = preferencesRepo.preferences.first()
+        var trigger = TimeUtils.combineDateAndTime(TimeUtils.todayDateKey(), hour, minute)
+        if (trigger <= System.currentTimeMillis()) trigger += 24 * 60 * 60_000L
+        val soundKey = prefs.defaultSoundKey
+            .takeIf { it.isNotBlank() && it != "default" }
+            ?: CustomRingtoneHelper.DEFAULT_REMINDER_SOUND
+        repository.saveReminder(
+            ReminderEntity(
+                title = title.trim().ifBlank { "Reminder" },
+                description = description.trim(),
+                triggerAtMillis = trigger,
+                recurrence = recurrence,
+                priority = priority,
+                category = category,
+                soundKey = soundKey
+            )
+        )
+    }
+
+    fun createTaskFromHabit(habit: HabitEntity) = viewModelScope.launch {
+        val taskId = repository.saveTask(
+            TaskEntity(
+                title = habit.name,
+                description = "Daily habit task",
+                priority = "MEDIUM",
+                category = "Health"
+            )
+        )
+        val map = BrahmastraCodec.decodeTaskMetaMap(preferencesRepo.preferences.first().taskMetaJson).toMutableMap()
+        map[taskId] = TaskMeta(recurrence = "DAILY")
+        preferencesRepo.setTaskMetaJson(BrahmastraCodec.encodeTaskMetaMap(map))
+    }
+
+    fun saveBedtimeSchedule(schedule: BedtimeSchedule) = viewModelScope.launch {
+        preferencesRepo.setBedtimeScheduleJson(BrahmastraCodec.encodeBedtime(schedule))
+    }
+
+    fun clearAlarmHistory() = viewModelScope.launch {
+        preferencesRepo.setAlarmHistoryJson("[]")
+    }
+
+    fun setDefaultAlarmSoundKey(soundKey: String) = viewModelScope.launch {
+        preferencesRepo.setDefaultAlarmSoundKey(soundKey)
+    }
+
+    fun setDefaultTimerSoundKey(soundKey: String) = viewModelScope.launch {
+        preferencesRepo.setDefaultTimerSoundKey(soundKey)
+        _timerState.value = _timerState.value.copy(soundKey = soundKey)
+    }
+
+    fun setDefaultTimerMinutes(minutes: Int) = viewModelScope.launch {
+        preferencesRepo.setDefaultTimerMinutes(minutes)
+    }
 
     fun deleteFocusSession(id: Int) = viewModelScope.launch { repository.deleteFocusSession(id) }
 
