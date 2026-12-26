@@ -159,9 +159,6 @@ private fun TaskFlowAppHost(
     val habitLogs by mainVm.habitLogs.collectAsStateWithLifecycle()
     val focusSessions by mainVm.focusSessions.collectAsStateWithLifecycle()
     val worldClocks by mainVm.worldClocks.collectAsStateWithLifecycle()
-    val recentlyDeleted by mainVm.recentlyDeleted.collectAsStateWithLifecycle()
-    val syncState by mainVm.syncState.collectAsStateWithLifecycle()
-    val cloudBackups by mainVm.cloudBackups.collectAsStateWithLifecycle()
     val timerState by mainVm.timerState.collectAsStateWithLifecycle()
     val stopwatchState by mainVm.stopwatchState.collectAsStateWithLifecycle()
     val focusState by mainVm.focusState.collectAsStateWithLifecycle()
@@ -301,8 +298,6 @@ private fun TaskFlowAppHost(
                     onSetSoundKey = mainVm::setDefaultSoundKey,
                     onSetLanguage = mainVm::setLanguage,
                     onSetPrivacyHide = mainVm::setPrivacyHidePreviews,
-                    onExportJson = { mainVm.repository.exportBackupJson() },
-                    onRestoreJson = { mainVm.repository.restoreBackupJson(it) },
                     onSetUse24HourClock = mainVm::setUse24HourClock,
                     onSetHeyReminderEnabled = mainVm::setHeyReminderEnabled
                 )
@@ -498,8 +493,6 @@ private fun TaskFlowAppHost(
                 AccountSettingsScreen(
                     prefs = prefs,
                     onSetUserName = mainVm::setUserName,
-                    onExportPersonalData = { mainVm.repository.exportBackupJson() },
-                    onRestorePersonalData = { mainVm.repository.restoreBackupJson(it) },
                     onClearLocalData = { mainVm.clearLocalDataBeforeSignOut() },
                     onBack = { navController.popBackStack() }
                 )

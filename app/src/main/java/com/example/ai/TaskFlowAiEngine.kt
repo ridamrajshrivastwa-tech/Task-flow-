@@ -18,6 +18,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import com.example.util.TimeUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,10 +112,12 @@ class TaskFlowAiEngine {
     )
 
     private fun systemPromptText(): String {
-        val now = SimpleDateFormat("yyyy-MM-dd HH:mm (EEEE)", Locale.US).format(Date())
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm (EEEE)", Locale.US)
+            .apply { timeZone = TimeUtils.INDIA_TIME_ZONE }
+            .format(Date())
         return """
             You are RR AI, a sharp, concise voice & text smart life assistant inside the RR REMINDER Android app.
-            Current local date/time: $now.
+            Current India Standard Time (IST, Asia/Kolkata): $now.
             Understand English and Hindi/Hinglish commands naturally (and ignore optional wake phrase "Hey Reminder").
             Convert the user's command into the exact structured action JSON:
             - "Remind me to ..." -> CREATE_REMINDER (fill dateKey, hour 0-23, minute 0-59, recurrence, priority).
@@ -217,7 +220,9 @@ class TaskFlowAiEngine {
         }
 
         val obj = JSONObject(jsonText)
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .apply { timeZone = TimeUtils.INDIA_TIME_ZONE }
+            .format(Date())
         return AiParsedCommand(
             actionType = obj.optString("actionType", "ANSWER"),
             title = obj.optString("title", "New Item"),

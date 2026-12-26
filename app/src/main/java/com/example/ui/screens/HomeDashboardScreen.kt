@@ -170,9 +170,21 @@ fun HomeDashboardScreen(
     }
 
     val use24h = prefs.use24HourClock
-    val timeMainFormat = remember(use24h) { SimpleDateFormat(if (use24h) "HH:mm" else "hh:mm", Locale.getDefault()) }
-    val secondsFormat = remember { SimpleDateFormat("ss", Locale.getDefault()) }
-    val amPmFormat = remember { SimpleDateFormat("a", Locale.getDefault()) }
+    val timeMainFormat = remember(use24h) {
+        SimpleDateFormat(if (use24h) "HH:mm" else "hh:mm", Locale.getDefault()).apply {
+            timeZone = TimeUtils.INDIA_TIME_ZONE
+        }
+    }
+    val secondsFormat = remember {
+        SimpleDateFormat("ss", Locale.getDefault()).apply {
+            timeZone = TimeUtils.INDIA_TIME_ZONE
+        }
+    }
+    val amPmFormat = remember {
+        SimpleDateFormat("a", Locale.getDefault()).apply {
+            timeZone = TimeUtils.INDIA_TIME_ZONE
+        }
+    }
     val timeText = remember(nowMillis, use24h) { timeMainFormat.format(Date(nowMillis)) }
     val secondsText = remember(nowMillis) { secondsFormat.format(Date(nowMillis)) }
     val amPmText = remember(nowMillis) { amPmFormat.format(Date(nowMillis)).uppercase(Locale.getDefault()) }
@@ -356,7 +368,7 @@ fun HomeDashboardScreen(
                             }
                             Surface(color = Color.White.copy(alpha = 0.2f), shape = CircleShape) {
                                 Text(
-                                    text = if (use24h) "24H" else "12H",
+                                    text = if (use24h) "IST • 24H" else "IST • 12H",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,

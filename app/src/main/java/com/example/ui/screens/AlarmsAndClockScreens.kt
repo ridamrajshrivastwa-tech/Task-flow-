@@ -478,7 +478,7 @@ fun WorldClockScreen(
         }
     }
 
-    val localTzName = remember { TimeZone.getDefault().id }
+    val localTzName = remember { TimeUtils.INDIA_TIME_ZONE.id }
     val localDisplay = remember(nowMillis, use24HourClock) { TimeUtils.worldClockInfo(localTzName, nowMillis, use24HourClock) }
     val localIsDay = remember(nowMillis) { isDaytimeInZone(localTzName, nowMillis) }
     val sortedClocks = remember(clocks, favoriteClockIds) {

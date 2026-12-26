@@ -117,7 +117,7 @@ private fun parseNaturalReminder(raw: String): ReminderEntity? {
     val text = raw.trim()
     if (text.length < 3) return null
     val lower = text.lowercase()
-    val cal = Calendar.getInstance()
+    val cal = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE)
     cal.set(Calendar.SECOND, 0)
     cal.set(Calendar.MILLISECOND, 0)
 
@@ -220,7 +220,7 @@ fun RemindersScreen(
 
     val upcomingDays = remember {
         val list = mutableListOf<String>()
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE)
         repeat(7) {
             list.add(TimeUtils.formatDateKey(cal.timeInMillis))
             cal.add(Calendar.DAY_OF_YEAR, 1)

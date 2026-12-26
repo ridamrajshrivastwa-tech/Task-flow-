@@ -75,7 +75,7 @@ fun CalendarScreen(
     onSaveEvent: (CalendarEventEntity) -> Unit,
     onDeleteEvent: (Int) -> Unit
 ) {
-    val todayCal = remember { Calendar.getInstance() }
+    val todayCal = remember { Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE) }
     var viewMode by remember { mutableStateOf("MONTH") } // DAY, WEEK, MONTH
     var displayYear by remember { mutableIntStateOf(todayCal.get(Calendar.YEAR)) }
     var displayMonth by remember { mutableIntStateOf(todayCal.get(Calendar.MONTH)) }

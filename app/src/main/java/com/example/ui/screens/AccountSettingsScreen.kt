@@ -30,9 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
@@ -89,8 +87,6 @@ import kotlinx.coroutines.withContext
 fun AccountSettingsScreen(
     prefs: UserPreferences,
     onSetUserName: (String) -> Unit,
-    onExportPersonalData: suspend () -> String,
-    onRestorePersonalData: suspend (String) -> Int,
     onClearLocalData: suspend () -> Unit,
     onBack: () -> Unit
 ) {
@@ -131,38 +127,6 @@ fun AccountSettingsScreen(
         }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val json = onExportPersonalData()
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                    Toast.makeText(context, "RR REMINDER backup exported!", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    val restoreLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
-                    val count = onRestorePersonalData(text)
-                    Toast.makeText(context, "Restored $count items!", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Restore failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -192,9 +156,9 @@ fun AccountSettingsScreen(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Profile & Data", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Profile Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "Personal info, backups & workspace reset",
+                        "Personal info & workspace reset",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -331,39 +295,6 @@ fun AccountSettingsScreen(
             }
         }
 
-        // Local Backups
-        item {
-            Text(
-                "Backups",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    AccountActionRow(
-                        icon = Icons.Rounded.Download,
-                        tint = RoyalBlue,
-                        title = "Export Personal Data (JSON)",
-                        subtitle = "Save a complete backup file on your phone",
-                        tag = "download_personal_data_button",
-                        onClick = { exportLauncher.launch("rr_reminder_backup.json") }
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    AccountActionRow(
-                        icon = Icons.Rounded.CloudDownload,
-                        tint = ElectricBlue,
-                        title = "Restore Backup File (JSON)",
-                        subtitle = "Import items from a previously saved backup",
-                        tag = "restore_personal_data_button",
-                        onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
-                    )
-                }
-            }
-        }
-
         // Danger Zone: Local Reset
         item {
             Text(
@@ -383,7 +314,7 @@ fun AccountSettingsScreen(
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = DangerRose, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Export a JSON backup first if you want to keep a copy before clearing all local data.",
+                            "This permanently clears all items saved on this device.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -445,7 +376,7 @@ fun AccountSettingsScreen(
             title = { Text("Clear All Local Data?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "This permanently deletes your tasks, reminders, notes, calendar events, alarms, habits, and focus history stored on this device. This cannot be undone unless you have a JSON backup.",
+                    "This permanently deletes your tasks, reminders, notes, calendar events, alarms, habits, and focus history stored on this device. This action cannot be undone.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

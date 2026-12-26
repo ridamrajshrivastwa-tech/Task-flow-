@@ -10,17 +10,27 @@ import kotlin.math.abs
 
 object TimeUtils {
 
+    val INDIA_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
+    private fun indiaCalendar(millis: Long? = null): Calendar =
+        Calendar.getInstance(INDIA_TIME_ZONE).apply {
+            if (millis != null) timeInMillis = millis
+        }
+
+    private fun indiaFormatter(pattern: String, locale: Locale = Locale.getDefault()): SimpleDateFormat =
+        SimpleDateFormat(pattern, locale).apply { timeZone = INDIA_TIME_ZONE }
+
     fun todayDateKey(): String = formatDateKey(System.currentTimeMillis())
 
     fun formatDateKey(millis: Long): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val sdf = indiaFormatter("yyyy-MM-dd", Locale.US)
         return sdf.format(Date(millis))
     }
 
     fun parseDateKey(dateKey: String): Calendar {
-        val cal = Calendar.getInstance()
+        val cal = indiaCalendar()
         return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val sdf = indiaFormatter("yyyy-MM-dd", Locale.US)
             cal.time = sdf.parse(dateKey) ?: Date()
             cal.set(Calendar.HOUR_OF_DAY, 0)
             cal.set(Calendar.MINUTE, 0)
@@ -33,56 +43,56 @@ object TimeUtils {
     }
 
     fun formatTime12h(millis: Long): String =
-        SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(millis))
+        indiaFormatter("hh:mm a").format(Date(millis))
 
     fun formatTime12h(hour: Int, minute: Int): String {
-        val cal = Calendar.getInstance().apply {
+        val cal = indiaCalendar().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
         }
-        return SimpleDateFormat("hh:mm a", Locale.getDefault()).format(cal.time)
+        return indiaFormatter("hh:mm a").format(cal.time)
     }
 
     fun formatTime(hour: Int, minute: Int, use24h: Boolean): String {
-        val cal = Calendar.getInstance().apply {
+        val cal = indiaCalendar().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
         }
         val pattern = if (use24h) "HH:mm" else "hh:mm a"
-        return SimpleDateFormat(pattern, Locale.getDefault()).format(cal.time)
+        return indiaFormatter(pattern).format(cal.time)
     }
 
     fun formatLiveClock(millis: Long = System.currentTimeMillis(), use24h: Boolean = false): String {
         val pattern = if (use24h) "HH:mm:ss" else "hh:mm:ss a"
-        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+        return indiaFormatter(pattern).format(Date(millis))
     }
 
     fun formatFullDate(millis: Long = System.currentTimeMillis()): String =
-        SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date(millis))
+        indiaFormatter("EEEE, d MMMM yyyy").format(Date(millis))
 
     fun formatShortDate(millis: Long): String =
-        SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(millis))
+        indiaFormatter("d MMM").format(Date(millis))
 
     fun formatShortDateTime(millis: Long): String =
-        SimpleDateFormat("d MMM, hh:mm a", Locale.getDefault()).format(Date(millis))
+        indiaFormatter("d MMM, hh:mm a").format(Date(millis))
 
     fun formatMonthYear(year: Int, monthZeroIndexed: Int): String {
-        val cal = Calendar.getInstance().apply {
+        val cal = indiaCalendar().apply {
             set(Calendar.YEAR, year)
             set(Calendar.MONTH, monthZeroIndexed)
             set(Calendar.DAY_OF_MONTH, 1)
         }
-        return SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
+        return indiaFormatter("MMMM yyyy").format(cal.time)
     }
 
     fun formatDayLabel(dateKey: String): String {
         val cal = parseDateKey(dateKey)
-        return SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(cal.time)
+        return indiaFormatter("EEE, d MMM yyyy").format(cal.time)
     }
 
     fun formatDayLetter(dateKey: String): String {
         val cal = parseDateKey(dateKey)
-        return SimpleDateFormat("EEEEE", Locale.getDefault()).format(cal.time)
+        return indiaFormatter("EEEEE").format(cal.time)
     }
 
     fun formatDayNumber(dateKey: String): String {
@@ -90,7 +100,7 @@ object TimeUtils {
         return cal.get(Calendar.DAY_OF_MONTH).toString()
     }
 
-    fun greetingForHour(hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String =
+    fun greetingForHour(hour: Int = indiaCalendar().get(Calendar.HOUR_OF_DAY)): String =
         when (hour) {
             in 5..11 -> "Good morning"
             in 12..16 -> "Good afternoon"
@@ -99,7 +109,7 @@ object TimeUtils {
         }
 
     fun startOfTodayMillis(): Long {
-        return Calendar.getInstance().apply {
+        return indiaCalendar().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
@@ -108,7 +118,7 @@ object TimeUtils {
     }
 
     fun endOfTodayMillis(): Long {
-        return Calendar.getInstance().apply {
+        return indiaCalendar().apply {
             set(Calendar.HOUR_OF_DAY, 23)
             set(Calendar.MINUTE, 59)
             set(Calendar.SECOND, 59)
@@ -118,7 +128,7 @@ object TimeUtils {
 
     fun lastNDaysKeys(days: Int): List<String> {
         val result = mutableListOf<String>()
-        val cal = Calendar.getInstance()
+        val cal = indiaCalendar()
         cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
         repeat(days) {
             result.add(formatDateKey(cal.timeInMillis))
@@ -141,7 +151,7 @@ object TimeUtils {
 
     /** Returns 42 cells (nullable dateKey for padding) starting Monday. */
     fun monthGridKeys(year: Int, monthZeroIndexed: Int): List<String?> {
-        val cal = Calendar.getInstance().apply {
+        val cal = indiaCalendar().apply {
             set(Calendar.YEAR, year)
             set(Calendar.MONTH, monthZeroIndexed)
             set(Calendar.DAY_OF_MONTH, 1)
@@ -166,7 +176,7 @@ object TimeUtils {
     }
 
     fun nextRecurrenceMillis(currentMillis: Long, recurrence: String): Long? {
-        val cal = Calendar.getInstance().apply { timeInMillis = currentMillis }
+        val cal = indiaCalendar(currentMillis)
         val now = System.currentTimeMillis()
         when (recurrence.uppercase(Locale.US)) {
             "DAILY" -> do { cal.add(Calendar.DAY_OF_YEAR, 1) } while (cal.timeInMillis <= now)
@@ -178,13 +188,13 @@ object TimeUtils {
         return cal.timeInMillis
     }
 
-    /** Computes next alarm trigger in millis given hour/minute and CSV of Calendar day ints (1=Sun..7=Sat). */
+    /** Computes next alarm trigger in millis given hour/minute in India time (IST) and CSV of Calendar day ints (1=Sun..7=Sat). */
     fun nextAlarmTriggerMillis(hour: Int, minute: Int, repeatDaysCsv: String): Long {
         val repeatDays = repeatDaysCsv.split(",")
             .mapNotNull { it.trim().toIntOrNull() }
             .toSet()
         val now = System.currentTimeMillis()
-        val cal = Calendar.getInstance().apply {
+        val cal = indiaCalendar().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
             set(Calendar.SECOND, 0)
@@ -242,7 +252,7 @@ object TimeUtils {
         use24h: Boolean = false
     ): WorldClockDisplay {
         val tz = TimeZone.getTimeZone(timeZoneId)
-        val localTz = TimeZone.getDefault()
+        val localTz = INDIA_TIME_ZONE
         val timePattern = if (use24h) "HH:mm" else "hh:mm a"
         val timeSdf = SimpleDateFormat(timePattern, Locale.getDefault()).apply { timeZone = tz }
         val dateSdf = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).apply { timeZone = tz }
@@ -260,7 +270,7 @@ object TimeUtils {
         val absM = abs(diffMinutes) % 60
         val sign = if (diffMinutes >= 0) "+" else "-"
         val offsetLabel = when {
-            diffMinutes == 0 -> "Same time"
+            diffMinutes == 0 -> "IST (India)"
             absM == 0 -> "$sign${absH}h"
             else -> "$sign${absH}h ${absM}m"
         }
@@ -305,14 +315,14 @@ object TimeUtils {
     }
 
     fun dateKeyOffset(daysFromToday: Int): String {
-        val cal = Calendar.getInstance()
+        val cal = indiaCalendar()
         cal.add(Calendar.DAY_OF_YEAR, daysFromToday)
         return formatDateKey(cal.timeInMillis)
     }
 
     fun computeStreak(completedDateKeys: Set<String>): Int {
         var streak = 0
-        val cal = Calendar.getInstance()
+        val cal = indiaCalendar()
         if (formatDateKey(cal.timeInMillis) !in completedDateKeys) {
             cal.add(Calendar.DAY_OF_YEAR, -1)
         }

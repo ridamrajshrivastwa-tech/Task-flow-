@@ -3,6 +3,8 @@ package com.example.notifications
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -12,8 +14,13 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import java.io.File
+import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 
 private const val TAG = "CustomRingtoneHelper"
+internal const val ALERT_SAMPLE_RATE = 22050
 
 object CustomRingtoneHelper {
     const val URI_PREFIX = "uri:"
@@ -24,6 +31,15 @@ object CustomRingtoneHelper {
 
     @Volatile
     private var activeRingtone: Ringtone? = null
+
+    @Volatile
+    private var activeAudioTrack: AudioTrack? = null
+
+    @Volatile
+    private var synthThread: Thread? = null
+
+    @Volatile
+    private var synthActive = false
 
     @Volatile
     private var rampActive = false
@@ -159,6 +175,69 @@ object CustomRingtoneHelper {
             ?: Uri.EMPTY
     }
 
+    /**
+     * Generates a clean, distinct PCM melody for built-in RR REMINDER tones so every
+     * alarm, reminder, and timer sounds crisp even if the device has no system ringtone.
+     */
+    internal fun synthesizeAlertPcm(
+        soundKey: String,
+        durationSeconds: Double = 2.0,
+        sampleRate: Int = ALERT_SAMPLE_RATE
+    ): ShortArray {
+        val count = (durationSeconds * sampleRate).toInt().coerceAtLeast(1)
+        val out = ShortArray(count)
+        val key = soundKey.lowercase()
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate.toDouble()
+            val sample = when (key) {
+                "gentle_dawn" -> {
+                    // Warm ascending sunrise arpeggio (C5 -> E5 -> G5 -> B5)
+                    val notes = doubleArrayOf(523.25, 659.25, 783.99, 987.77)
+                    val slot = (t / 0.5).toInt().coerceIn(0, notes.lastIndex)
+                    val localT = t % 0.5
+                    val env = (localT / 0.04).coerceAtMost(1.0) * exp(-localT * 3.8)
+                    val freq = notes[slot]
+                    (sin(2.0 * PI * freq * t) * 0.65 + sin(2.0 * PI * freq * 2.0 * t) * 0.18) * env
+                }
+                "chime" -> {
+                    // Soft crystal chime pair
+                    val localT = t % 1.0
+                    val freq = if (t < 1.0) 880.0 else 1174.66
+                    val env = (localT / 0.02).coerceAtMost(1.0) * exp(-localT * 4.5)
+                    (sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * freq * 2.0 * t) * 0.15) * env
+                }
+                "bell", "alarm" -> {
+                    // Clear rhythmic alarm bell bursts
+                    val cycle = t % 0.5
+                    val active = cycle < 0.28
+                    if (!active) 0.0 else {
+                        val mod = 0.7 + 0.3 * sin(2.0 * PI * 18.0 * t)
+                        val env = (cycle / 0.015).coerceAtMost(1.0) * ((0.28 - cycle) / 0.04).coerceAtMost(1.0)
+                        (sin(2.0 * PI * 987.77 * t) * 0.55 + sin(2.0 * PI * 1318.51 * t) * 0.30) * mod * env
+                    }
+                }
+                "ring" -> {
+                    // Classic dual-tone telephone ring pattern
+                    val cycle = t % 1.0
+                    val active = cycle < 0.35 || (cycle in 0.45..0.80)
+                    if (!active) 0.0 else {
+                        (sin(2.0 * PI * 440.0 * t) * 0.45 + sin(2.0 * PI * 480.0 * t) * 0.45) * 0.85
+                    }
+                }
+                else -> {
+                    // Crisp default two-note notification ping (E5 -> A5)
+                    val localT = t % 1.0
+                    val freq = if (localT < 0.22) 659.25 else 880.0
+                    val noteT = if (localT < 0.22) localT else localT - 0.22
+                    val env = (noteT / 0.015).coerceAtMost(1.0) * exp(-noteT * 5.2)
+                    (sin(2.0 * PI * freq * t) * 0.75 + sin(2.0 * PI * freq * 1.5 * t) * 0.12) * env
+                }
+            }
+            out[i] = (sample * 24000.0).toInt().coerceIn(-32000, 32000).toShort()
+        }
+        return out
+    }
+
     fun playAlertSound(
         context: Context,
         soundKey: String,
@@ -201,7 +280,7 @@ object CustomRingtoneHelper {
                     setOnErrorListener { player, _, _ ->
                         try { player.release() } catch (_: Exception) {}
                         if (activeMediaPlayer === player) activeMediaPlayer = null
-                        playFallbackRingtone(appCtx, isAlarm, attrs, loop = loop, rampVolume = rampVolume)
+                        playSynthesizedTone(soundKey = "bell", attrs = attrs, loop = loop, rampVolume = rampVolume)
                         true
                     }
                     prepare()
@@ -211,12 +290,94 @@ object CustomRingtoneHelper {
                 if (rampVolume) startVolumeRamp(mp)
                 return
             } catch (e: Exception) {
-                Log.w(TAG, "Custom audio failed, falling back to system tone: ${e.message}")
+                Log.w(TAG, "Custom audio failed, falling back to built-in synthesized tone: ${e.message}")
             }
+        }
+
+        // For built-in keys, play synthesized melody directly so audio works reliably on every device
+        if (playSynthesizedTone(soundKey = soundKey, attrs = attrs, loop = loop, rampVolume = rampVolume)) {
+            return
         }
 
         val builtInUri = uriForSoundKey(appCtx, soundKey).takeIf { !isCustomUri(soundKey) }
         playFallbackRingtone(appCtx, isAlarm, attrs, customBuiltInUri = builtInUri, loop = loop, rampVolume = rampVolume)
+    }
+
+    private fun playSynthesizedTone(
+        soundKey: String,
+        attrs: AudioAttributes,
+        loop: Boolean,
+        rampVolume: Boolean
+    ): Boolean {
+        val pcm = synthesizeAlertPcm(soundKey, durationSeconds = if (loop) 2.0 else 1.8)
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(ALERT_SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val byteSize = pcm.size * 2
+        val minBuf = AudioTrack.getMinBufferSize(
+            ALERT_SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+
+        val track = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(maxOf(minBuf, byteSize))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioTrack init failed for synthesized tone: ${e.message}")
+            return false
+        }
+
+        return try {
+            activeAudioTrack = track
+            synthActive = true
+            rampActive = rampVolume
+            val initGain = if (rampVolume) 0.16f else 1.0f
+            track.setVolume(initGain)
+            track.play()
+
+            synthThread = thread(name = "rr-alert-synth", isDaemon = true) {
+                var cycle = 0
+                try {
+                    do {
+                        if (rampVolume && synthActive) {
+                            val vol = (0.16f + 0.84f * (cycle.toFloat() / 10f)).coerceIn(0.16f, 1.0f)
+                            try { track.setVolume(vol) } catch (_: Exception) {}
+                        }
+                        var offset = 0
+                        while (offset < pcm.size && synthActive) {
+                            val chunk = minOf(2048, pcm.size - offset)
+                            val written = track.write(pcm, offset, chunk)
+                            if (written < 0) return@thread
+                            offset += chunk
+                        }
+                        cycle++
+                    } while (loop && synthActive)
+                } finally {
+                    if (!loop) {
+                        try {
+                            track.stop()
+                            track.release()
+                        } catch (_: Exception) {}
+                        if (activeAudioTrack === track) activeAudioTrack = null
+                        synthActive = false
+                    }
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Synthesized tone play failed: ${e.message}")
+            try { track.release() } catch (_: Exception) {}
+            if (activeAudioTrack === track) activeAudioTrack = null
+            synthActive = false
+            false
+        }
     }
 
     private fun startVolumeRamp(player: MediaPlayer) {
@@ -296,6 +457,23 @@ object CustomRingtoneHelper {
 
     fun stopSound() {
         rampActive = false
+        synthActive = false
+        val t = synthThread
+        synthThread = null
+        try {
+            t?.join(120)
+        } catch (_: Exception) {
+        }
+        try {
+            activeAudioTrack?.let {
+                it.pause()
+                it.flush()
+                it.release()
+            }
+        } catch (_: Exception) {
+        } finally {
+            activeAudioTrack = null
+        }
         try {
             activeMediaPlayer?.let {
                 if (it.isPlaying) it.stop()

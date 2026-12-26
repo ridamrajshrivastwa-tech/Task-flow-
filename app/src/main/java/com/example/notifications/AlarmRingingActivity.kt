@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.TaskFlowDatabase
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.TaskFlowTheme
+import com.example.util.TimeUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,18 +83,20 @@ class AlarmRingingActivity : ComponentActivity() {
 
         setContent {
             TaskFlowTheme(themeMode = "BLUE_PURPLE") {
-                var currentTime by remember {
-                    mutableStateOf(SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date()))
+                val istTimeFmt = remember {
+                    SimpleDateFormat("hh:mm a", Locale.getDefault()).apply { timeZone = TimeUtils.INDIA_TIME_ZONE }
                 }
-                var currentDate by remember {
-                    mutableStateOf(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()))
+                val istDateFmt = remember {
+                    SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).apply { timeZone = TimeUtils.INDIA_TIME_ZONE }
                 }
+                var currentTime by remember { mutableStateOf(istTimeFmt.format(Date())) }
+                var currentDate by remember { mutableStateOf(istDateFmt.format(Date())) }
 
                 LaunchedEffect(Unit) {
                     while (true) {
                         val now = Date()
-                        currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(now)
-                        currentDate = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now)
+                        currentTime = istTimeFmt.format(now)
+                        currentDate = istDateFmt.format(now)
                         delay(5_000L)
                     }
                 }

@@ -28,6 +28,7 @@
         android:layout_marginTop="6dp"
         android:format12Hour="hh:mm a"
         android:format24Hour="HH:mm"
+        android:timeZone="Asia/Kolkata"
         android:textColor="#FFFFFF"
         android:textSize="28sp"
         android:textStyle="bold" />

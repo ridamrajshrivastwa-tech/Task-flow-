@@ -250,7 +250,7 @@ fun ReminderEditorSheet(
     var category by remember { mutableStateOf(existing?.category ?: "Personal") }
     var soundKey by remember { mutableStateOf(existing?.soundKey ?: defaultSound) }
     val initCal = remember {
-        Calendar.getInstance().apply {
+        Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply {
             if (existing != null) timeInMillis = existing.triggerAtMillis
             else add(Calendar.HOUR_OF_DAY, 1)
         }
@@ -298,7 +298,7 @@ fun ReminderEditorSheet(
                     onClick = {
                         val c = TimeUtils.parseDateKey(selectedDateKey)
                         DatePickerDialog(context, { _, y, m, d ->
-                            val updated = Calendar.getInstance().apply { set(y, m, d) }
+                            val updated = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { set(y, m, d) }
                             selectedDateKey = TimeUtils.formatDateKey(updated.timeInMillis)
                         }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
                     },
@@ -431,9 +431,9 @@ fun TaskEditorSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val c = Calendar.getInstance().apply { dueDateMillis?.let { timeInMillis = it } }
+                        val c = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { dueDateMillis?.let { timeInMillis = it } }
                         DatePickerDialog(context, { _, y, m, d ->
-                            dueDateMillis = Calendar.getInstance().apply {
+                            dueDateMillis = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply {
                                 set(y, m, d, 23, 59, 0)
                             }.timeInMillis
                         }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
@@ -780,7 +780,7 @@ fun EventEditorSheet(
                     onClick = {
                         val c = TimeUtils.parseDateKey(dateKey)
                         DatePickerDialog(context, { _, y, m, d ->
-                            dateKey = TimeUtils.formatDateKey(Calendar.getInstance().apply { set(y, m, d) }.timeInMillis)
+                            dateKey = TimeUtils.formatDateKey(Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply { set(y, m, d) }.timeInMillis)
                         }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
                     },
                     shape = RoundedCornerShape(14.dp),

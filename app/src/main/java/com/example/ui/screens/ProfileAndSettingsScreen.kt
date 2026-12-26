@@ -36,8 +36,6 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
@@ -51,6 +49,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -126,8 +125,6 @@ fun ProfileAndSettingsScreen(
     onSetSoundKey: (String) -> Unit,
     onSetLanguage: (String) -> Unit,
     onSetPrivacyHide: (Boolean) -> Unit,
-    onExportJson: suspend () -> String,
-    onRestoreJson: suspend (String) -> Int,
     onSetUse24HourClock: (Boolean) -> Unit = {},
     onSetHeyReminderEnabled: (Boolean) -> Unit = {}
 ) {
@@ -165,38 +162,6 @@ fun ProfileAndSettingsScreen(
                     Toast.makeText(context, "Profile picture updated!", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Could not save profile picture.", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val json = onExportJson()
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                    Toast.makeText(context, "RR REMINDER backup exported!", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Backup failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    val restoreLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
-                    val count = onRestoreJson(text)
-                    Toast.makeText(context, "Restored $count items!", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Restore failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -429,14 +394,14 @@ fun ProfileAndSettingsScreen(
             }
         }
 
-        // Profile & Data
+        // Profile
         item {
-            SettingsCategoryLabel("Profile & Data")
+            SettingsCategoryLabel("Profile")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
-                    title = "Profile & Data Settings",
-                    subtitle = "Photo, display name, JSON backups & reset",
+                    title = "Profile Settings",
+                    subtitle = "Photo, display name & workspace reset",
                     icon = Icons.Rounded.ManageAccounts,
                     accent = ElectricBlue
                 ) { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) }
@@ -532,35 +497,19 @@ fun ProfileAndSettingsScreen(
             }
         }
 
-        // Privacy & Data
+        // Privacy
         item {
-            SettingsCategoryLabel("Privacy & Data")
+            SettingsCategoryLabel("Privacy")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsSwitchRow(
-                        title = "Privacy Mode",
-                        subtitle = "Hide reminder text on lock screen",
-                        icon = Icons.Rounded.PrivacyTip,
-                        accent = VioletAccent,
-                        checked = prefs.privacyHidePreviews,
-                        onChange = onSetPrivacyHide
-                    )
-                    SettingsDivider()
-                    SettingsNavRow(
-                        title = "Backup Data (JSON)",
-                        subtitle = "Export all RR REMINDER records",
-                        icon = Icons.Rounded.CloudUpload,
-                        accent = TealAccent
-                    ) { exportLauncher.launch("rr_reminder_backup.json") }
-                    SettingsDivider()
-                    SettingsNavRow(
-                        title = "Restore Data",
-                        subtitle = "Import from a backup file",
-                        icon = Icons.Rounded.CloudDownload,
-                        accent = ElectricBlue
-                    ) { restoreLauncher.launch(arrayOf("application/json", "*/*")) }
-                }
+                SettingsSwitchRow(
+                    title = "Privacy Mode",
+                    subtitle = "Hide reminder text on lock screen",
+                    icon = Icons.Rounded.PrivacyTip,
+                    accent = VioletAccent,
+                    checked = prefs.privacyHidePreviews,
+                    onChange = onSetPrivacyHide
+                )
             }
         }
 
@@ -619,13 +568,17 @@ fun ProfileAndSettingsScreen(
             }
         }
         AlertDialog(
-            onDismissRequest = { showSoundDialog = false },
+            onDismissRequest = {
+                CustomRingtoneHelper.stopSound()
+                showSoundDialog = false
+            },
             icon = { Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text("Default Notification Sound", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
                         "default" to "Default Notification",
+                        "gentle_dawn" to "Gentle Dawn",
                         "chime" to "Soft Chime",
                         "bell" to "Alarm Bell",
                         "ring" to "Classic Ring"
@@ -636,14 +589,26 @@ fun ProfileAndSettingsScreen(
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSetSoundKey(k); showSoundDialog = false }
+                                .clickable {
+                                    onSetSoundKey(k)
+                                    CustomRingtoneHelper.playPreview(context, k, isAlarm = k == "bell")
+                                }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                IconButton(
+                                    onClick = { CustomRingtoneHelper.playPreview(context, k, isAlarm = k == "bell") }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = "Preview $label",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 if (selected) {
                                     Icon(
                                         Icons.Rounded.CheckCircle,
@@ -670,7 +635,12 @@ fun ProfileAndSettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSoundDialog = false }) { Text("Close") } }
+            confirmButton = {
+                TextButton(onClick = {
+                    CustomRingtoneHelper.stopSound()
+                    showSoundDialog = false
+                }) { Text("Close") }
+            }
         )
     }
 

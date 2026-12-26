@@ -336,6 +336,75 @@ class MeditationAudioPlayer {
         startCustomPlayer(context.applicationContext, soundKey, attrs, onError)
     }
 
+    companion object {
+        /** Renders a short PCM buffer for a given meditation track to verify waveform synthesis. */
+        internal fun renderSampleChunk(sound: MeditationSound, sampleCount: Int = 4096): ShortArray {
+            val chunk = ShortArray(sampleCount)
+            val rng = Random(42L)
+            var rainLp1 = 0.0
+            var rainLp2 = 0.0
+            var brownOcean = 0.0
+            var wfLp = 0.0
+            var windLp1 = 0.0
+            var windLp2 = 0.0
+            var birdStart = 0.01
+            var birdFreq = 2600.0
+            val birdChirpLen = 0.14
+            for (i in chunk.indices) {
+                val t = i.toDouble() / SAMPLE_RATE.toDouble()
+                val w = rng.nextDouble() * 2.0 - 1.0
+                val mix = when (sound) {
+                    MeditationSound.RAIN -> {
+                        rainLp1 = 0.87 * rainLp1 + 0.13 * w
+                        rainLp2 = 0.94 * rainLp2 + 0.06 * rainLp1
+                        (rainLp1 * 0.42 + rainLp2 * 0.35) * 0.62
+                    }
+                    MeditationSound.OCEAN -> {
+                        brownOcean = (brownOcean + 0.024 * w).coerceIn(-1.0, 1.0) * 0.992
+                        val waveEnv = 0.26 + 0.74 * (0.5 + 0.5 * sin(2.0 * PI * 0.105 * t))
+                        (brownOcean * 1.45 * waveEnv + w * 0.06 * waveEnv * waveEnv) * 0.78
+                    }
+                    MeditationSound.FOREST -> {
+                        windLp1 = 0.95 * windLp1 + 0.05 * w
+                        val rustle = 0.3 + 0.7 * (0.5 + 0.5 * sin(2.0 * PI * 0.07 * t))
+                        (windLp1 * 0.68 * rustle + sin(2.0 * PI * 196.0 * t) * 0.015 * rustle) * 0.65
+                    }
+                    MeditationSound.BIRDS -> {
+                        val dt = t - birdStart
+                        if (dt in 0.0..birdChirpLen) {
+                            val env = sin(PI * (dt / birdChirpLen))
+                            sin(2.0 * PI * (birdFreq + sin(2.0 * PI * 28.0 * dt) * 320.0 + dt * 1800.0) * t) * env * 0.20
+                        } else 0.0
+                    }
+                    MeditationSound.WATERFALL -> {
+                        wfLp = 0.76 * wfLp + 0.24 * w
+                        (wfLp * 0.55 + w * 0.08) * 0.58
+                    }
+                    MeditationSound.WIND -> {
+                        windLp2 = 0.98 * windLp2 + 0.02 * w
+                        val gust = 0.25 + 0.75 * (0.5 + 0.5 * sin(2.0 * PI * 0.13 * t))
+                        windLp2 * 1.95 * gust * 0.72
+                    }
+                    MeditationSound.INSTRUMENTAL -> {
+                        val swell = 0.55 + 0.45 * sin(2.0 * PI * 0.08 * t)
+                        (sin(2.0 * PI * 130.81 * t) * 0.24 +
+                            sin(2.0 * PI * 164.81 * t) * 0.18 +
+                            sin(2.0 * PI * 196.00 * t) * 0.16) * swell * 0.72
+                    }
+                    MeditationSound.GUIDED -> {
+                        val cycle = t % 7.0
+                        val bellEnv = exp(-cycle * 0.6) * (cycle / 0.08).coerceAtMost(1.0)
+                        ((sin(2.0 * PI * 108.0 * t) * 0.30 + sin(2.0 * PI * 216.0 * t) * 0.14) * 0.55 +
+                            sin(2.0 * PI * 432.0 * t) * 0.24 * bellEnv) * 0.68
+                    }
+                    MeditationSound.CUSTOM -> 0.0
+                }
+                chunk[i] = (mix * 0.85 * 32767.0).toInt().coerceIn(-32000, 32000).toShort()
+            }
+            return chunk
+        }
+    }
+
     fun stop() {
         playing = false
         val t = trackThread

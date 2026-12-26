@@ -62,6 +62,13 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_timers_desc)
             enableVibration(true)
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
         }
 
         manager.createNotificationChannel(reminderChannel)
@@ -140,10 +147,8 @@ object NotificationHelper {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.notify(10_000 + reminderId, notification)
 
-        // Explicitly play custom ringtone/sound on Android 8+ where channels ignore Builder.setSound
-        if (CustomRingtoneHelper.isCustomUri(soundKey) || soundKey != "default") {
-            CustomRingtoneHelper.playAlertSound(context, soundKey, isAlarm = false, loop = false)
-        }
+        // Explicitly play custom ringtone or synthesized built-in chime reliably on Android 8+
+        CustomRingtoneHelper.playAlertSound(context, soundKey, isAlarm = false, loop = false)
     }
 
     fun showAlarmNotification(
@@ -248,6 +253,7 @@ object NotificationHelper {
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.notify(90_001, notification)
+        CustomRingtoneHelper.playAlertSound(context, "chime", isAlarm = true, loop = false)
     }
 
     fun cancelNotification(context: Context, notificationId: Int) {
