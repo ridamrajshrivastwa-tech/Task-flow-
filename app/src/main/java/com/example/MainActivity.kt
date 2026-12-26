@@ -40,18 +40,18 @@ import com.example.ui.navigation.TaskFlowRoutes
 import com.example.ui.screens.AccountSettingsScreen
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AlarmsScreen
+import com.example.ui.screens.AppsHubScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.FocusModeScreen
 import com.example.ui.screens.HabitTrackerScreen
 import com.example.ui.screens.HomeDashboardScreen
+import com.example.ui.screens.MeditationScreen
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileAndSettingsScreen
-import com.example.ui.screens.RecoveryCentreScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SmartSearchScreen
-import com.example.ui.screens.SmartToolsHubScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.TimerStopwatchScreen
@@ -151,6 +151,7 @@ private fun TaskFlowAppHost(
     val topLevelRoutes = remember {
         setOf(
             TaskFlowRoutes.HOME,
+            TaskFlowRoutes.APPS,
             TaskFlowRoutes.CALENDAR,
             TaskFlowRoutes.ASSISTANT,
             TaskFlowRoutes.PROFILE
@@ -196,10 +197,23 @@ private fun TaskFlowAppHost(
                     },
                     onToggleReminder = mainVm::toggleReminder,
                     onToggleTask = mainVm::toggleTask,
-                    onQuickAddReminder = { activeCreator = CreateType.REMINDER },
-                    onQuickAddTask = { activeCreator = CreateType.TASK },
-                    syncState = syncState,
-                    alarms = alarms
+                    alarms = alarms,
+                    onToggleAlarm = mainVm::toggleAlarm,
+                    timerState = timerState,
+                    stopwatchState = stopwatchState,
+                    focusState = focusState
+                )
+            }
+            composable(TaskFlowRoutes.APPS) {
+                AppsHubScreen(
+                    pendingRemindersCount = reminders.count { !it.isCompleted },
+                    pendingTasksCount = tasks.count { !it.isCompleted },
+                    activeAlarmsCount = alarms.count { it.isEnabled },
+                    onOpenTool = { route ->
+                        if (route in topLevelRoutes) navigateTopLevel(route)
+                        else navController.navigate(route)
+                    },
+                    showBackButton = false
                 )
             }
             composable(TaskFlowRoutes.CALENDAR) {
@@ -247,13 +261,20 @@ private fun TaskFlowAppHost(
                 )
             }
             composable(TaskFlowRoutes.TOOLS_HUB) {
-                SmartToolsHubScreen(
-                    favoriteToolIds = prefs.favoriteTools,
-                    onToggleFavorite = mainVm::toggleFavoriteTool,
+                AppsHubScreen(
+                    pendingRemindersCount = reminders.count { !it.isCompleted },
+                    pendingTasksCount = tasks.count { !it.isCompleted },
+                    activeAlarmsCount = alarms.count { it.isEnabled },
                     onOpenTool = { route ->
                         if (route in topLevelRoutes) navigateTopLevel(route)
                         else navController.navigate(route)
                     },
+                    showBackButton = true,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(TaskFlowRoutes.MEDITATION) {
+                MeditationScreen(
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -387,29 +408,10 @@ private fun TaskFlowAppHost(
                     focusSessions = focusSessions
                 )
             }
-            composable(TaskFlowRoutes.RECOVERY_CENTRE) {
-                RecoveryCentreScreen(
-                    syncState = syncState,
-                    autoBackupEnabled = prefs.autoBackupEnabled,
-                    recentlyDeleted = recentlyDeleted,
-                    backups = cloudBackups,
-                    activeCountsLabel = "${notes.size} notes • ${tasks.size} tasks • ${reminders.size} reminders • ${events.size} events • ${habits.size} habits",
-                    onPullCloudNow = { mainVm.pullCloudNow() },
-                    onCreateBackup = { mainVm.createManualBackup() },
-                    onRestoreBackup = { mainVm.restoreFromBackup(it) },
-                    onRestoreDeletedItem = { mainVm.restoreDeletedItem(it) },
-                    onRestoreAllDeleted = { mainVm.restoreAllDeleted() },
-                    onPermanentDeleteItem = { mainVm.permanentlyDeleteItem(it) },
-                    onExportJson = { mainVm.repository.exportBackupJson() },
-                    onRestoreJson = { mainVm.repository.restoreBackupJson(it) },
-                    onBack = { navController.popBackStack() }
-                )
-            }
             composable(TaskFlowRoutes.ACCOUNT_SETTINGS) {
                 AccountSettingsScreen(
                     prefs = prefs,
                     onSetUserName = mainVm::setUserName,
-                    onOpenRecoveryCentre = { navController.navigate(TaskFlowRoutes.RECOVERY_CENTRE) },
                     onExportPersonalData = { mainVm.repository.exportBackupJson() },
                     onRestorePersonalData = { mainVm.repository.restoreBackupJson(it) },
                     onClearLocalData = { mainVm.clearLocalDataBeforeSignOut() },

@@ -1,16 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,37 +19,33 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddAlert
-import androidx.compose.material.icons.rounded.AddTask
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,40 +55,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
-import com.example.data.cloud.SyncBannerState
-import com.example.data.cloud.SyncStatus
 import com.example.data.local.AlarmEntity
 import com.example.data.local.CalendarEventEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskEntity
 import com.example.data.local.UserPreferences
-import com.example.ui.components.AnimatedProgressRing
-import com.example.ui.components.SectionHeader
+import com.example.notifications.CustomRingtoneHelper
+import com.example.ui.components.AccentBadge
+import com.example.ui.components.GradientHeroCard
+import com.example.ui.components.PriorityPill
+import com.example.ui.components.StyledCard
 import com.example.ui.components.weatherIconForCode
 import com.example.ui.navigation.TaskFlowRoutes
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepNavy
+import com.example.ui.theme.BlossomPink
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.LavenderAccent
+import com.example.ui.theme.MintGreen
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SuccessEmerald
-import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.TealAccent
+import com.example.ui.theme.taskFlowHeroGradient
 import com.example.util.TimeUtils
+import com.example.viewmodel.FocusState
+import com.example.viewmodel.StopwatchState
+import com.example.viewmodel.TimerState
 import com.example.viewmodel.WeatherUiState
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -114,30 +100,24 @@ data class ToolShortcut(
     val subtitle: String,
     val route: String,
     val icon: ImageVector,
-    val tint: Color
+    val tint: Color,
+    val section: String = "Essentials"
 )
 
 val ALL_TASKFLOW_TOOLS = listOf(
-    ToolShortcut("alarm", "Alarm", "Smart wake-ups", TaskFlowRoutes.ALARMS, Icons.Rounded.Alarm, Color(0xFF1D4ED8)),
-    ToolShortcut("timer", "Timer", "Custom countdown", TaskFlowRoutes.TIMER_STOPWATCH, Icons.Rounded.Timer, Color(0xFF0EA5E9)),
-    ToolShortcut("stopwatch", "Stopwatch", "Lap recording", TaskFlowRoutes.STOPWATCH, Icons.Rounded.AvTimer, Color(0xFF0284C7)),
-    ToolShortcut("world_clock", "World Clock", "Global zones", TaskFlowRoutes.WORLD_CLOCK, Icons.Rounded.Public, Color(0xFF4F46E5)),
-    ToolShortcut("calendar", "Calendar", "Events & dates", TaskFlowRoutes.CALENDAR, Icons.Rounded.CalendarMonth, Color(0xFF2563EB)),
-    ToolShortcut("weather", "Weather", "All Indian states", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, Color(0xFF06B6D4)),
-    ToolShortcut("notes", "Notes", "Rich notebooks", TaskFlowRoutes.NOTES, Icons.Rounded.EditNote, Color(0xFF7C3AED)),
-    ToolShortcut("tasks", "Tasks", "Daily to-dos", TaskFlowRoutes.TASKS, Icons.Rounded.TaskAlt, Color(0xFF10B981)),
-    ToolShortcut("habits", "Habits", "Streaks & goals", TaskFlowRoutes.HABITS, Icons.Rounded.TrackChanges, Color(0xFFF59E0B)),
-    ToolShortcut("focus", "Focus Mode", "Deep work timer", TaskFlowRoutes.FOCUS, Icons.Rounded.SelfImprovement, Color(0xFF0F766E))
-)
-
-private data class HomeFunctionTile(
-    val id: String,
-    val label: String,
-    val route: String,
-    val icon: ImageVector,
-    val gradientStart: Color,
-    val gradientEnd: Color,
-    val badgeText: String? = null
+    ToolShortcut("reminders", "Reminders", "Smart alerts & schedules", TaskFlowRoutes.REMINDERS, Icons.Rounded.NotificationsActive, ElectricBlue, "Daily Essentials"),
+    ToolShortcut("tasks", "Tasks", "Daily to-dos & goals", TaskFlowRoutes.TASKS, Icons.Rounded.TaskAlt, MintGreen, "Daily Essentials"),
+    ToolShortcut("alarm", "Alarms", "Custom audio wake-ups", TaskFlowRoutes.ALARMS, Icons.Rounded.Alarm, BlossomPink, "Daily Essentials"),
+    ToolShortcut("calendar", "Calendar", "Events & dates", TaskFlowRoutes.CALENDAR, Icons.Rounded.CalendarMonth, LavenderAccent, "Daily Essentials"),
+    ToolShortcut("notes", "Notes", "Colorful notebooks", TaskFlowRoutes.NOTES, Icons.Rounded.Cloud, SkyBlue, "Daily Essentials"),
+    ToolShortcut("timer", "Timer", "Custom countdown", TaskFlowRoutes.TIMER_STOPWATCH, Icons.Rounded.Timer, Color(0xFF0EA5E9), "Time & Focus"),
+    ToolShortcut("stopwatch", "Stopwatch", "Lap recording", TaskFlowRoutes.STOPWATCH, Icons.Rounded.AvTimer, TealAccent, "Time & Focus"),
+    ToolShortcut("world_clock", "World Clock", "Global time zones", TaskFlowRoutes.WORLD_CLOCK, Icons.Rounded.Alarm, LavenderAccent, "Time & Focus"),
+    ToolShortcut("focus", "Focus Mode", "Calm Pomodoro timer", TaskFlowRoutes.FOCUS, Icons.Rounded.SelfImprovement, MintGreen, "Time & Focus"),
+    ToolShortcut("meditation", "Meditation", "Calming sounds & breathing", TaskFlowRoutes.MEDITATION, Icons.Rounded.Spa, BlossomPink, "Wellness & Smart"),
+    ToolShortcut("weather", "Weather", "Live India forecast", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, SkyBlue, "Wellness & Smart"),
+    ToolShortcut("habits", "Habits", "Streaks & daily rings", TaskFlowRoutes.HABITS, Icons.Rounded.CheckCircle, Color(0xFFF59E0B), "Wellness & Smart"),
+    ToolShortcut("reports", "Reports", "Weekly insights", TaskFlowRoutes.REPORTS, Icons.Rounded.CheckCircle, Color(0xFFEC4899), "Wellness & Smart")
 )
 
 @Composable
@@ -150,11 +130,13 @@ fun HomeDashboardScreen(
     onNavigate: (String) -> Unit,
     onToggleReminder: (ReminderEntity) -> Unit,
     onToggleTask: (TaskEntity) -> Unit,
-    onQuickAddReminder: () -> Unit,
-    onQuickAddTask: () -> Unit,
-    syncState: SyncBannerState = SyncBannerState(),
-    alarms: List<AlarmEntity> = emptyList()
+    alarms: List<AlarmEntity> = emptyList(),
+    onToggleAlarm: (AlarmEntity) -> Unit = {},
+    timerState: TimerState = TimerState(),
+    stopwatchState: StopwatchState = StopwatchState(),
+    focusState: FocusState = FocusState()
 ) {
+    val context = LocalContext.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -170,45 +152,39 @@ fun HomeDashboardScreen(
     val secondsText = remember(nowMillis) { secondsFormat.format(Date(nowMillis)) }
     val amPmText = remember(nowMillis) { amPmFormat.format(Date(nowMillis)).uppercase(Locale.getDefault()) }
 
-    val activeAlarmsCount = remember(alarms) { alarms.count { it.isEnabled } }
-    val pendingRemindersCount = remember(reminders) { reminders.count { !it.isCompleted } }
-    val pendingTasksCount = remember(tasks) { tasks.count { !it.isCompleted } }
-    val todayKey = remember(nowMillis) { TimeUtils.formatDateKey(nowMillis) }
-    val todayEventsCount = remember(events, todayKey) { events.count { it.dateKey == todayKey } }
-
-    val totalItems = tasks.size + reminders.size
-    val doneItems = tasks.count { it.isCompleted } + reminders.count { it.isCompleted }
-    val progressRatio = if (totalItems == 0) 0f else doneItems.toFloat() / totalItems.toFloat()
-
-    val tiles = remember(pendingRemindersCount, pendingTasksCount, activeAlarmsCount, todayEventsCount) {
-        listOf(
-            HomeFunctionTile("reminders", "Reminders", TaskFlowRoutes.REMINDERS, Icons.Rounded.NotificationsActive, Color(0xFF1D4ED8), Color(0xFF38BDF8), pendingRemindersCount.takeIf { it > 0 }?.toString()),
-            HomeFunctionTile("tasks", "Tasks", TaskFlowRoutes.TASKS, Icons.Rounded.TaskAlt, Color(0xFF047857), Color(0xFF34D399), pendingTasksCount.takeIf { it > 0 }?.toString()),
-            HomeFunctionTile("alarms", "Alarms", TaskFlowRoutes.ALARMS, Icons.Rounded.Alarm, Color(0xFF2563EB), Color(0xFF60A5FA), activeAlarmsCount.takeIf { it > 0 }?.toString()),
-            HomeFunctionTile("calendar", "Calendar", TaskFlowRoutes.CALENDAR, Icons.Rounded.CalendarMonth, Color(0xFF4338CA), Color(0xFF818CF8), todayEventsCount.takeIf { it > 0 }?.toString()),
-            HomeFunctionTile("notes", "Notes", TaskFlowRoutes.NOTES, Icons.Rounded.EditNote, Color(0xFF6D28D9), Color(0xFFC084FC)),
-            HomeFunctionTile("assistant", "Assistant", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF0F2557), Color(0xFF3B82F6)),
-            HomeFunctionTile("timer", "Timer", TaskFlowRoutes.TIMER_STOPWATCH, Icons.Rounded.Timer, Color(0xFF0284C7), Color(0xFF22D3EE)),
-            HomeFunctionTile("stopwatch", "Stopwatch", TaskFlowRoutes.STOPWATCH, Icons.Rounded.AvTimer, Color(0xFF0369A1), Color(0xFF38BDF8)),
-            HomeFunctionTile("world_clock", "World Clock", TaskFlowRoutes.WORLD_CLOCK, Icons.Rounded.Public, Color(0xFF4F46E5), Color(0xFFA78BFA)),
-            HomeFunctionTile("habits", "Habits", TaskFlowRoutes.HABITS, Icons.Rounded.TrackChanges, Color(0xFFD97706), Color(0xFFFBBF24)),
-            HomeFunctionTile("focus", "Focus", TaskFlowRoutes.FOCUS, Icons.Rounded.SelfImprovement, Color(0xFF0F766E), Color(0xFF2DD4BF)),
-            HomeFunctionTile("weather", "Weather", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, Color(0xFF0891B2), Color(0xFF67E8F9)),
-            HomeFunctionTile("reports", "Reports", TaskFlowRoutes.REPORTS, Icons.Rounded.BarChart, Color(0xFFBE185D), Color(0xFFF472B6)),
-            HomeFunctionTile("search", "Search", TaskFlowRoutes.SEARCH, Icons.Rounded.Search, Color(0xFF334155), Color(0xFF64748B)),
-            HomeFunctionTile("recovery", "Recovery", TaskFlowRoutes.RECOVERY_CENTRE, Icons.Rounded.RestoreFromTrash, Color(0xFF0D9488), Color(0xFF5EEAD4))
-        )
+    val activeAlarms = remember(alarms) { alarms.filter { it.isEnabled } }
+    val pendingReminders = remember(reminders) {
+        reminders.filter { !it.isCompleted }.sortedBy { it.triggerAtMillis }.take(4)
     }
+    val pendingTasks = remember(tasks) {
+        tasks.filter { !it.isCompleted }.take(4)
+    }
+    val todayKey = remember(nowMillis) { TimeUtils.formatDateKey(nowMillis) }
+    val todayEvents = remember(events, todayKey) {
+        events.filter { it.dateKey == todayKey }.sortedBy { it.startHour * 60 + it.startMinute }.take(3)
+    }
+
+    val hasRunningTimer = timerState.isRunning || (timerState.remainingSeconds > 0L && timerState.remainingSeconds < timerState.totalSeconds)
+    val hasRunningStopwatch = stopwatchState.isRunning || stopwatchState.elapsedMillis > 0L
+    val hasRunningFocus = focusState.isRunning || (focusState.remainingSeconds > 0L && focusState.remainingSeconds < focusState.selectedMinutes * 60L)
+
+    val nothingActive = activeAlarms.isEmpty() &&
+        pendingReminders.isEmpty() &&
+        pendingTasks.isEmpty() &&
+        todayEvents.isEmpty() &&
+        !hasRunningTimer &&
+        !hasRunningStopwatch &&
+        !hasRunningFocus
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 118.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Personalized Top Header
+        // Minimal Greeting Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -222,7 +198,7 @@ fun HomeDashboardScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = prefs.userName.ifBlank { "Welcome back" },
+                        text = prefs.userName.ifBlank { "TaskFlow" },
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
@@ -230,239 +206,483 @@ fun HomeDashboardScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Surface(
-                        onClick = { onNavigate(TaskFlowRoutes.RECOVERY_CENTRE) },
-                        shape = CircleShape,
-                        color = SuccessEmerald.copy(alpha = 0.13f),
-                        border = BorderStroke(1.dp, SuccessEmerald.copy(alpha = 0.25f)),
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("dashboard_sync_chip")
+                    IconButton(
+                        onClick = { onNavigate(TaskFlowRoutes.PROFILE) },
+                        modifier = Modifier.testTag("dashboard_account_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.CloudDone, contentDescription = "Workspace status", tint = SuccessEmerald, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Saved", style = MaterialTheme.typography.labelSmall, color = SuccessEmerald, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        IconButton(
-                            onClick = { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) },
-                            modifier = Modifier.testTag("dashboard_account_button")
-                        ) {
-                            val initial = prefs.userName.trim().firstOrNull()?.uppercase()
-                            if (initial != null) {
-                                Text(
-                                    text = initial,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Person, contentDescription = "Account Settings", tint = MaterialTheme.colorScheme.primary)
-                            }
+                        val initial = prefs.userName.trim().firstOrNull()?.uppercase()
+                        if (initial != null) {
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Person, contentDescription = "Profile", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
         }
 
-        // Layered Premium Hero Card: Live Clock + Daily Progress Ring
+        // 1. Live Time Hero Card
         item {
-            Box(
+            GradientHeroCard(
+                colors = taskFlowHeroGradient(),
+                cornerRadius = 30.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(12.dp, RoundedCornerShape(30.dp), ambientColor = RoyalBlue.copy(alpha = 0.28f), spotColor = ElectricBlue.copy(alpha = 0.28f))
-                    .clip(RoundedCornerShape(30.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
                     .clickable { onNavigate(TaskFlowRoutes.WORLD_CLOCK) }
                     .testTag("home_live_time_screen")
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_dashboard_hero),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    DeepNavy.copy(alpha = 0.92f),
-                                    RoyalBlue.copy(alpha = 0.80f),
-                                    ElectricBlue.copy(alpha = 0.72f),
-                                    SkyBlue.copy(alpha = 0.58f)
-                                )
-                            )
-                        )
-                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(horizontal = 24.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = Color.White.copy(alpha = 0.24f),
+                        shape = CircleShape
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = TimeUtils.formatFullDate(nowMillis),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = timeText,
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 46.sp,
-                                    letterSpacing = (-1.5).sp,
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-                                Column(
-                                    modifier = Modifier.padding(start = 6.dp, bottom = 7.dp),
-                                    horizontalAlignment = Alignment.Start
-                                ) {
-                                    Text(
-                                        text = ":$secondsText",
-                                        fontFamily = MonoFontFamily,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White.copy(alpha = 0.85f)
-                                    )
-                                    Text(
-                                        text = amPmText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White.copy(alpha = 0.9f)
-                                    )
-                                }
-                            }
-                        }
-                        AnimatedProgressRing(
-                            progress = progressRatio,
-                            size = 78.dp,
-                            strokeWidth = 8.dp,
-                            activeColor = Color.White,
-                            trackColor = Color.White.copy(alpha = 0.22f)
+                        Text(
+                            text = TimeUtils.formatFullDate(nowMillis),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = timeText,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 60.sp,
+                            letterSpacing = (-2).sp,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Column(
+                            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
+                            horizontalAlignment = Alignment.Start
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = ":$secondsText",
+                                fontFamily = MonoFontFamily,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                            Text(
+                                text = amPmText,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Live Weather Card
+        item {
+            StyledCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_weather_card"),
+                onClick = { onNavigate(TaskFlowRoutes.WEATHER) }
+            ) {
+                when (weatherState) {
+                    is WeatherUiState.Success -> {
+                        val s = weatherState.snapshot
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.surface,
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = 18.dp, vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(SkyBlue.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = weatherIconForCode(s.weatherCode, s.isDay),
+                                    contentDescription = s.conditionLabel,
+                                    tint = ElectricBlue,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${(progressRatio * 100).toInt()}%",
+                                    text = s.cityName,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Done",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.82f)
+                                    text = s.conditionLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    WeatherMiniMeta(Icons.Rounded.Thermostat, "Feels ${s.feelsLikeC}°")
+                                    WeatherMiniMeta(Icons.Rounded.WaterDrop, "${s.humidityPercent}%")
+                                    WeatherMiniMeta(Icons.Rounded.Air, "${s.windKmh} km/h")
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${s.tempC}°C",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 28.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Open weather",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
-
-                    // Bottom tappable live status pills
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TimeStatusPill(
-                            icon = Icons.Rounded.Alarm,
-                            label = "$activeAlarmsCount Alarms",
-                            onClick = { onNavigate(TaskFlowRoutes.ALARMS) }
-                        )
-                        TimeStatusPill(
-                            icon = Icons.Rounded.NotificationsActive,
-                            label = "$pendingRemindersCount Alerts",
-                            onClick = { onNavigate(TaskFlowRoutes.REMINDERS) }
-                        )
-                        TimeStatusPill(
-                            icon = Icons.Rounded.TaskAlt,
-                            label = "$doneItems/$totalItems Goals",
-                            onClick = { onNavigate(TaskFlowRoutes.TASKS) }
-                        )
-                        when (weatherState) {
-                            is WeatherUiState.Success -> TimeStatusPill(
-                                icon = weatherIconForCode(weatherState.snapshot.weatherCode, weatherState.snapshot.isDay),
-                                label = "${weatherState.snapshot.tempC}° ${weatherState.snapshot.cityName.take(10)}",
-                                onClick = { onNavigate(TaskFlowRoutes.WEATHER) }
-                            )
-                            else -> TimeStatusPill(
-                                icon = Icons.Rounded.Cloud,
-                                label = prefs.selectedWeatherCity.take(10),
-                                onClick = { onNavigate(TaskFlowRoutes.WEATHER) }
-                            )
+                    is WeatherUiState.Loading -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(SkyBlue.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = SkyBlue)
+                            }
+                            Column {
+                                Text(prefs.selectedWeatherCity, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Loading live weather...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    is WeatherUiState.Error -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(SkyBlue.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Cloud, contentDescription = null, tint = SkyBlue)
+                                }
+                                Column {
+                                    Text(prefs.selectedWeatherCity, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Tap to retry weather", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open weather")
                         }
                     }
                 }
             }
         }
 
-        // Quick Action Strip (wired to real creation & navigation handlers)
+        // 3. Active Things Section Header
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                QuickActionPill(Icons.Rounded.AddAlert, "New Reminder", ElectricBlue, onQuickAddReminder, "quick_add_reminder_pill")
-                QuickActionPill(Icons.Rounded.AddTask, "New Task", SuccessEmerald, onQuickAddTask, "quick_add_task_pill")
-                QuickActionPill(Icons.Rounded.AutoAwesome, "Ask AI", Color(0xFF4F46E5), { onNavigate(TaskFlowRoutes.ASSISTANT) }, "quick_ai_pill")
-                QuickActionPill(Icons.Rounded.Search, "Search", CyanAccent, { onNavigate(TaskFlowRoutes.SEARCH) }, "quick_search_pill")
+                Text(
+                    text = "Active Now",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                val activeCount = activeAlarms.size + pendingReminders.size + pendingTasks.size +
+                    todayEvents.size +
+                    (if (hasRunningTimer) 1 else 0) +
+                    (if (hasRunningStopwatch) 1 else 0) +
+                    (if (hasRunningFocus) 1 else 0)
+                if (activeCount > 0) {
+                    AccentBadge("$activeCount active", MaterialTheme.colorScheme.primary)
+                }
             }
         }
 
-        item {
-            SectionHeader(
-                title = "Workspace Tools",
-                actionLabel = "Customize",
-                onAction = { onNavigate(TaskFlowRoutes.TOOLS_HUB) }
-            )
+        // Live Timer / Stopwatch / Focus if active
+        if (hasRunningTimer) {
+            item {
+                ActiveLiveSessionCard(
+                    title = if (timerState.isRunning) "Timer Running" else "Timer Paused",
+                    value = TimeUtils.formatDurationHms(timerState.remainingSeconds),
+                    icon = Icons.Rounded.Timer,
+                    tint = ElectricBlue,
+                    onClick = { onNavigate(TaskFlowRoutes.TIMER_STOPWATCH) }
+                )
+            }
+        }
+        if (hasRunningStopwatch) {
+            item {
+                ActiveLiveSessionCard(
+                    title = if (stopwatchState.isRunning) "Stopwatch Recording" else "Stopwatch Paused",
+                    value = TimeUtils.formatStopwatchMillis(stopwatchState.elapsedMillis),
+                    icon = Icons.Rounded.AvTimer,
+                    tint = TealAccent,
+                    onClick = { onNavigate(TaskFlowRoutes.STOPWATCH) }
+                )
+            }
+        }
+        if (hasRunningFocus) {
+            item {
+                ActiveLiveSessionCard(
+                    title = "Focus • ${focusState.mode}",
+                    value = TimeUtils.formatDurationHms(focusState.remainingSeconds),
+                    icon = Icons.Rounded.SelfImprovement,
+                    tint = MintGreen,
+                    onClick = { onNavigate(TaskFlowRoutes.FOCUS) }
+                )
+            }
         }
 
-        // Redesigned 3-column Function Launcher Grid
-        val rows = tiles.chunked(3)
-        items(rows.size) { rowIndex ->
-            val rowItems = rows[rowIndex]
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                rowItems.forEach { tile ->
-                    HomeFunctionIconCard(
-                        tile = tile,
-                        onClick = { onNavigate(tile.route) },
-                        modifier = Modifier.weight(1f)
-                    )
+        // Active Alarms
+        if (activeAlarms.isNotEmpty()) {
+            items(activeAlarms, key = { "alarm_${it.id}" }) { alarm ->
+                val soundLabel = remember(alarm.soundKey) { CustomRingtoneHelper.labelFor(context, alarm.soundKey) }
+                StyledCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onNavigate(TaskFlowRoutes.ALARMS) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(BlossomPink.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Alarm, contentDescription = null, tint = BlossomPink, modifier = Modifier.size(24.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = TimeUtils.formatTime12h(alarm.hour, alarm.minute),
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = alarm.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                AccentBadge(soundLabel, BlossomPink, icon = Icons.Rounded.MusicNote)
+                            }
+                        }
+                        Switch(checked = alarm.isEnabled, onCheckedChange = { onToggleAlarm(alarm) })
+                    }
                 }
-                repeat(3 - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+
+        // Pending Reminders
+        if (pendingReminders.isNotEmpty()) {
+            items(pendingReminders, key = { "rem_${it.id}" }) { reminder ->
+                StyledCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onNavigate(TaskFlowRoutes.REMINDERS) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { onToggleReminder(reminder) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = "Complete reminder",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = reminder.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = TimeUtils.formatShortDateTime(reminder.triggerAtMillis),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        PriorityPill(reminder.priority)
+                    }
+                }
+            }
+        }
+
+        // Pending Tasks
+        if (pendingTasks.isNotEmpty()) {
+            items(pendingTasks, key = { "task_${it.id}" }) { task ->
+                StyledCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onNavigate(TaskFlowRoutes.TASKS) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { onToggleTask(task) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = "Complete task",
+                                tint = MintGreen
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = task.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Task • ${task.category}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        PriorityPill(task.priority)
+                    }
+                }
+            }
+        }
+
+        // Today's Calendar Events
+        if (todayEvents.isNotEmpty()) {
+            items(todayEvents, key = { "evt_${it.id}" }) { event ->
+                StyledCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onNavigate(TaskFlowRoutes.CALENDAR) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(LavenderAccent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = event.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${TimeUtils.formatTime12h(event.startHour, event.startMinute)} – ${TimeUtils.formatTime12h(event.endHour, event.endMinute)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        AccentBadge("Today", LavenderAccent)
+                    }
+                }
+            }
+        }
+
+        // Calm empty state when nothing is active
+        if (nothingActive) {
+            item {
+                StyledCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .background(MintGreen.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Spa, contentDescription = null, tint = MintGreen, modifier = Modifier.size(30.dp))
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "All calm right now",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "No active alarms, timers, or pending items. Open Apps to launch any feature.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -470,158 +690,58 @@ fun HomeDashboardScreen(
 }
 
 @Composable
-private fun TimeStatusPill(
+private fun WeatherMiniMeta(icon: ImageVector, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ActiveLiveSessionCard(
+    title: String,
+    value: String,
     icon: ImageVector,
-    label: String,
+    tint: Color,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        color = Color.White.copy(alpha = 0.18f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-        shape = CircleShape,
-        modifier = Modifier.minimumInteractiveComponentSize()
+    StyledCard(
+        modifier = Modifier.fillMaxWidth(),
+        borderColor = tint.copy(alpha = 0.4f),
+        onClick = onClick
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickActionPill(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 2.dp,
-        modifier = Modifier.minimumInteractiveComponentSize().testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tint.copy(alpha = 0.08f))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.14f)),
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(tint.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("Tap to open", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                text = value,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge,
+                color = tint
             )
-        }
-    }
-}
-
-@Composable
-private fun HomeFunctionIconCard(
-    tile: HomeFunctionTile,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "tileScale"
-    )
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 3.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-            .scale(scale)
-            .aspectRatio(0.95f)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .testTag("home_icon_${tile.id}")
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (!tile.badgeText.isNullOrBlank()) {
-                Surface(
-                    color = tile.gradientStart.copy(alpha = 0.14f),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = tile.badgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = tile.gradientStart,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .shadow(4.dp, RoundedCornerShape(17.dp), ambientColor = tile.gradientStart.copy(alpha = 0.35f), spotColor = tile.gradientStart.copy(alpha = 0.35f))
-                        .clip(RoundedCornerShape(17.dp))
-                        .background(Brush.linearGradient(listOf(tile.gradientStart, tile.gradientEnd))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = tile.icon,
-                        contentDescription = tile.label,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = tile.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
     }
 }

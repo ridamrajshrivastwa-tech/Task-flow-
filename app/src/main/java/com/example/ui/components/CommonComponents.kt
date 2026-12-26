@@ -33,12 +33,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Person
@@ -65,7 +67,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -77,19 +78,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.navigation.TaskFlowRoutes
-import com.example.ui.theme.DangerDarkSoft
 import com.example.ui.theme.DangerRose
 import com.example.ui.theme.DangerSoft
-import com.example.ui.theme.DeepNavy
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SkyBlue
-import com.example.ui.theme.SuccessDarkSoft
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.WarningDarkSoft
 import com.example.ui.theme.WarningSoft
+import com.example.ui.theme.taskFlowHeroGradient
 
 @Composable
 fun TaskFlowBrandMark(sizeDp: Int = 40, modifier: Modifier = Modifier) {
@@ -97,8 +92,8 @@ fun TaskFlowBrandMark(sizeDp: Int = 40, modifier: Modifier = Modifier) {
         modifier = modifier.size(sizeDp.dp),
         shape = RoundedCornerShape((sizeDp * 0.28f).dp),
         shadowElevation = 4.dp,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-        color = RoyalBlue
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+        color = MaterialTheme.colorScheme.primary
     ) {
         Image(
             painter = painterResource(id = R.drawable.ic_taskflow_mark),
@@ -177,31 +172,31 @@ fun SubScreenTopBar(
 @Composable
 fun GradientHeroCard(
     modifier: Modifier = Modifier,
-    colors: List<Color> = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue),
+    colors: List<Color> = taskFlowHeroGradient(),
     cornerRadius: Dp = 26.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val primaryShadow = colors.firstOrNull() ?: MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
                 elevation = 10.dp,
                 shape = RoundedCornerShape(cornerRadius),
-                ambientColor = RoyalBlue.copy(alpha = 0.25f),
-                spotColor = ElectricBlue.copy(alpha = 0.25f)
+                ambientColor = primaryShadow.copy(alpha = 0.25f),
+                spotColor = primaryShadow.copy(alpha = 0.25f)
             )
             .clip(RoundedCornerShape(cornerRadius))
             .background(Brush.linearGradient(colors))
     ) {
-        // Subtle ambient orbs for depth without clutter
         Canvas(modifier = Modifier.matchParentSize()) {
             drawCircle(
-                color = Color.White.copy(alpha = 0.08f),
+                color = Color.White.copy(alpha = 0.16f),
                 radius = size.minDimension * 0.65f,
                 center = Offset(size.width * 0.92f, size.height * 0.12f)
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.06f),
+                color = Color.White.copy(alpha = 0.12f),
                 radius = size.minDimension * 0.48f,
                 center = Offset(size.width * 0.08f, size.height * 0.95f)
             )
@@ -216,7 +211,7 @@ fun AnimatedProgressRing(
     modifier: Modifier = Modifier,
     size: Dp = 84.dp,
     strokeWidth: Dp = 9.dp,
-    activeColor: Color = ElectricBlue,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = MaterialTheme.colorScheme.outlineVariant,
     centerContent: @Composable BoxScope.() -> Unit
 ) {
@@ -253,21 +248,21 @@ fun TaskFlowBottomBar(
     onNavigate: (String) -> Unit,
     onAddClick: () -> Unit
 ) {
+    val heroColors = taskFlowHeroGradient()
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-        tonalElevation = 4.dp,
-        shadowElevation = 14.dp,
+        tonalElevation = 2.dp,
+        shadowElevation = 12.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .height(74.dp)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 4.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -286,6 +281,15 @@ fun TaskFlowBottomBar(
                     modifier = Modifier.weight(1f)
                 )
                 BottomNavTab(
+                    label = "Apps",
+                    selected = currentRoute == TaskFlowRoutes.APPS,
+                    activeIcon = Icons.Rounded.GridView,
+                    inactiveIcon = Icons.Outlined.GridView,
+                    tag = "nav_apps",
+                    onClick = { onNavigate(TaskFlowRoutes.APPS) },
+                    modifier = Modifier.weight(1f)
+                )
+                BottomNavTab(
                     label = "Calendar",
                     selected = currentRoute == TaskFlowRoutes.CALENDAR,
                     activeIcon = Icons.Rounded.CalendarMonth,
@@ -294,28 +298,24 @@ fun TaskFlowBottomBar(
                     onClick = { onNavigate(TaskFlowRoutes.CALENDAR) },
                     modifier = Modifier.weight(1f)
                 )
-                // Raised gradient Add (+) center button
+                // Raised gradient Add (+) button
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .minimumInteractiveComponentSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(50.dp)
                             .shadow(
-                                10.dp,
-                                RoundedCornerShape(19.dp),
-                                ambientColor = ElectricBlue.copy(alpha = 0.5f),
-                                spotColor = ElectricBlue.copy(alpha = 0.5f)
+                                8.dp,
+                                RoundedCornerShape(17.dp),
+                                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                             )
-                            .clip(RoundedCornerShape(19.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
-                                )
-                            )
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Brush.linearGradient(colors = heroColors))
                             .clickable(onClick = onAddClick)
                             .testTag("nav_add_button"),
                         contentAlignment = Alignment.Center
@@ -324,7 +324,7 @@ fun TaskFlowBottomBar(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Create new item",
                             tint = Color.White,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                 }
@@ -366,7 +366,7 @@ private fun BottomNavTab(
         label = "navTint"
     )
     val pillWidth by animateDpAsState(
-        targetValue = if (selected) 52.dp else 32.dp,
+        targetValue = if (selected) 44.dp else 28.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "navPillWidth"
     )
@@ -383,8 +383,8 @@ private fun BottomNavTab(
         Box(
             modifier = Modifier
                 .width(pillWidth)
-                .height(30.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .height(28.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
             contentAlignment = Alignment.Center
         ) {
@@ -392,7 +392,7 @@ private fun BottomNavTab(
                 imageVector = if (selected) activeIcon else inactiveIcon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
         Spacer(modifier = Modifier.height(2.dp))
@@ -401,7 +401,8 @@ private fun BottomNavTab(
             style = MaterialTheme.typography.labelSmall,
             color = tint,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Clip
         )
     }
 }
@@ -458,7 +459,7 @@ fun StyledCard(
         shape = RoundedCornerShape(22.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
-        tonalElevation = if (elevation > 0.dp) 1.dp else 0.dp,
+        tonalElevation = 0.dp,
         shadowElevation = elevation
     ) {
         content()
@@ -499,11 +500,10 @@ fun AccentBadge(
 
 @Composable
 fun PriorityPill(priority: String, modifier: Modifier = Modifier) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val (bg, fg, label) = when (priority.uppercase()) {
-        "HIGH" -> Triple(if (isDark) DangerDarkSoft else DangerSoft, if (isDark) Color(0xFFFCA5A5) else DangerRose, "High")
-        "LOW" -> Triple(if (isDark) SuccessDarkSoft else SuccessSoft, if (isDark) Color(0xFF6EE7B7) else SuccessEmerald, "Low")
-        else -> Triple(if (isDark) WarningDarkSoft else WarningSoft, if (isDark) Color(0xFFFCD34D) else WarningAmber, "Medium")
+        "HIGH" -> Triple(DangerSoft, DangerRose, "High")
+        "LOW" -> Triple(SuccessSoft, SuccessEmerald, "Low")
+        else -> Triple(WarningSoft, WarningAmber, "Medium")
     }
     Surface(
         color = bg,

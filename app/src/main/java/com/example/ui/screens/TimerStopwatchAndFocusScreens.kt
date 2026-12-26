@@ -80,8 +80,8 @@ import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
 import com.example.ui.theme.AuroraGradient
 import com.example.ui.theme.DangerRose
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.taskFlowHeroGradient
 import com.example.ui.theme.ForestGradient
 import com.example.ui.theme.MistGradient
 import com.example.ui.theme.MonoFontFamily
@@ -265,7 +265,7 @@ fun TimerStopwatchScreen(
                     Surface(
                         onClick = onToggleTimer,
                         shape = CircleShape,
-                        color = if (timerState.isRunning) Color(0xFF0F2557) else ElectricBlue,
+                        color = if (timerState.isRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         shadowElevation = 8.dp,
                         modifier = Modifier.size(84.dp)
                     ) {
@@ -286,7 +286,7 @@ fun TimerStopwatchScreen(
                 val slowestLap = remember(stopwatchState.laps) { stopwatchState.laps.maxOrNull() }
 
                 GradientHeroCard(
-                    colors = listOf(DeepNavy, RoyalBlue, ElectricBlue),
+                    colors = taskFlowHeroGradient(),
                     cornerRadius = 28.dp
                 ) {
                     Column(
@@ -435,10 +435,10 @@ private data class FocusTheme(
 )
 
 private val FOCUS_THEMES = listOf(
-    FocusTheme("Ocean", OceanGradient, Color(0xFF1D63B8)),
-    FocusTheme("Mist", MistGradient, Color(0xFF5FA2C9)),
-    FocusTheme("Aurora", AuroraGradient, Color(0xFF3E2C7E)),
-    FocusTheme("Forest", ForestGradient, Color(0xFF0F766E))
+    FocusTheme("Sky", OceanGradient, Color(0xFF3B82F6)),
+    FocusTheme("Blossom", MistGradient, Color(0xFFEC4899)),
+    FocusTheme("Lavender", AuroraGradient, Color(0xFF8B5CF6)),
+    FocusTheme("Mint", ForestGradient, Color(0xFF10B981))
 )
 
 @Composable

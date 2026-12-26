@@ -84,8 +84,8 @@ import com.example.ui.components.NoteEditorSheet
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
 import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.taskFlowHeroGradient
 import com.example.ui.theme.IndigoAccent
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
@@ -103,7 +103,7 @@ private fun noteCategoryPalette(category: String, isDark: Boolean): Pair<Color, 
         "personal" -> TealAccent
         else -> VioletAccent
     }
-    val softBg = if (isDark) accent.copy(alpha = 0.14f) else accent.copy(alpha = 0.06f)
+    val softBg = accent.copy(alpha = 0.08f)
     return accent to softBg
 }
 
@@ -394,7 +394,7 @@ fun HabitTrackerScreen(
         ) {
             // Consistency Hero Card
             item {
-                GradientHeroCard(colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)) {
+                GradientHeroCard(colors = taskFlowHeroGradient()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically

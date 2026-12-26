@@ -1,114 +1,188 @@
 package com.example.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-private val TaskFlowLightColors = lightColorScheme(
+val LocalTaskFlowThemeStyle = staticCompositionLocalOf { "SKY" }
+
+private val SkyBlueColorScheme = lightColorScheme(
     primary = ElectricBlue,
-    onPrimary = CrispWhite,
-    primaryContainer = IceBlueContainer,
+    onPrimary = PureWhite,
+    primaryContainer = IceBlue,
     onPrimaryContainer = DeepNavy,
     secondary = SkyBlue,
-    onSecondary = CrispWhite,
-    secondaryContainer = CyanSoft,
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = IndigoAccent,
-    onTertiary = CrispWhite,
-    tertiaryContainer = IndigoSoft,
-    onTertiaryContainer = Color(0xFF1E1B4B),
-    background = PorcelainBackground,
+    onSecondary = PureWhite,
+    secondaryContainer = Color(0xFFD6F4FF),
+    onSecondaryContainer = SlateInk,
+    tertiary = BlossomPink,
+    onTertiary = PureWhite,
+    tertiaryContainer = PinkContainer,
+    onTertiaryContainer = BerryInk,
+    background = CloudBackground,
     onBackground = SlateInk,
-    surface = CrispWhite,
+    surface = PureWhite,
     onSurface = SlateInk,
-    surfaceVariant = Color(0xFFEDF2FA),
+    surfaceVariant = SurfaceMuted,
     onSurfaceVariant = SlateMuted,
-    outline = SoftBlueBorder,
-    outlineVariant = Color(0xFFE3ECFA),
+    outline = Color(0xFFAAD2F5),
+    outlineVariant = DividerLight,
     error = DangerRose,
-    onError = CrispWhite,
+    onError = PureWhite,
     errorContainer = DangerSoft,
-    onErrorContainer = Color(0xFF991B1B)
+    onErrorContainer = BerryInk
 )
 
-private val TaskFlowDarkColors = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = MidnightCanvas,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = LuminousCyan,
-    onSecondary = MidnightCanvas,
-    secondaryContainer = Color(0xFF0C3553),
-    onSecondaryContainer = Color(0xFFE0F2FE),
-    tertiary = Color(0xFF818CF8),
-    onTertiary = MidnightCanvas,
-    tertiaryContainer = Color(0xFF232559),
-    onTertiaryContainer = Color(0xFFE0E7FF),
-    background = MidnightCanvas,
-    onBackground = DarkInk,
-    surface = MidnightSurface,
-    onSurface = DarkInk,
-    surfaceVariant = MidnightElevated,
-    onSurfaceVariant = DarkMuted,
-    outline = MidnightBorder,
-    outlineVariant = Color(0xFF1B2B49),
-    error = Color(0xFFF87171),
-    onError = MidnightCanvas,
-    errorContainer = DangerDarkSoft,
-    onErrorContainer = Color(0xFFFECACA)
+private val BlossomPinkColorScheme = lightColorScheme(
+    primary = BlossomPink,
+    onPrimary = PureWhite,
+    primaryContainer = PinkContainer,
+    onPrimaryContainer = BerryInk,
+    secondary = SoftPink,
+    onSecondary = PureWhite,
+    secondaryContainer = Color(0xFFFFE4F0),
+    onSecondaryContainer = BerryInk,
+    tertiary = SkyBlue,
+    onTertiary = PureWhite,
+    tertiaryContainer = IceBlue,
+    onTertiaryContainer = DeepNavy,
+    background = PinkWash,
+    onBackground = BerryInk,
+    surface = PureWhite,
+    onSurface = BerryInk,
+    surfaceVariant = Color(0xFFFFEBF3),
+    onSurfaceVariant = Color(0xFFA2527C),
+    outline = Color(0xFFF5B7D2),
+    outlineVariant = Color(0xFFFBD4E5),
+    error = Color(0xFFE11D64),
+    onError = PureWhite,
+    errorContainer = Color(0xFFFFE4EE),
+    onErrorContainer = BerryInk
 )
 
-private val TaskFlowShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+private val MintGreenColorScheme = lightColorScheme(
+    primary = MintGreen,
+    onPrimary = PureWhite,
+    primaryContainer = MintContainer,
+    onPrimaryContainer = TealInk,
+    secondary = TealAccent,
+    onSecondary = PureWhite,
+    secondaryContainer = TealSoft,
+    onSecondaryContainer = TealInk,
+    tertiary = ElectricBlue,
+    onTertiary = PureWhite,
+    tertiaryContainer = IceBlue,
+    onTertiaryContainer = DeepNavy,
+    background = MintWash,
+    onBackground = TealInk,
+    surface = PureWhite,
+    onSurface = TealInk,
+    surfaceVariant = Color(0xFFE2F9EE),
+    onSurfaceVariant = Color(0xFF3E7E6E),
+    outline = Color(0xFF9DE6C7),
+    outlineVariant = Color(0xFFC8F3E0),
+    error = DangerRose,
+    onError = PureWhite,
+    errorContainer = DangerSoft,
+    onErrorContainer = BerryInk
 )
+
+private val RainbowPastelColorScheme = lightColorScheme(
+    primary = LavenderAccent,
+    onPrimary = PureWhite,
+    primaryContainer = LavenderContainer,
+    onPrimaryContainer = Color(0xFF3F459A),
+    secondary = SoftPink,
+    onSecondary = PureWhite,
+    secondaryContainer = PinkContainer,
+    onSecondaryContainer = BerryInk,
+    tertiary = LightMint,
+    onTertiary = PureWhite,
+    tertiaryContainer = MintContainer,
+    onTertiaryContainer = TealInk,
+    background = PastelWash,
+    onBackground = Color(0xFF36487D),
+    surface = PureWhite,
+    onSurface = Color(0xFF36487D),
+    surfaceVariant = Color(0xFFF0ECFF),
+    onSurfaceVariant = Color(0xFF6B73A8),
+    outline = Color(0xFFC7C2F8),
+    outlineVariant = Color(0xFFE3DFFC),
+    error = DangerRose,
+    onError = PureWhite,
+    errorContainer = DangerSoft,
+    onErrorContainer = BerryInk
+)
+
+fun normalizeTaskFlowDesign(themeMode: String): String = when (themeMode.uppercase()) {
+    "BLOSSOM", "PINK" -> "BLOSSOM"
+    "MINT", "GREEN" -> "MINT"
+    "PASTEL", "RAINBOW" -> "PASTEL"
+    else -> "SKY" // Maps legacy SYSTEM, LIGHT, DARK to bright Sky Blue & White
+}
+
+fun heroGradientForDesign(themeMode: String): List<Color> = when (normalizeTaskFlowDesign(themeMode)) {
+    "BLOSSOM" -> listOf(Color(0xFFEC4899), Color(0xFFF472B6), Color(0xFF7DD3FC))
+    "MINT" -> listOf(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF38BDF8))
+    "PASTEL" -> listOf(Color(0xFF7C8AF2), Color(0xFFF472B6), Color(0xFF38BDF8), Color(0xFF34D399))
+    else -> listOf(Color(0xFF2B7CE9), Color(0xFF38BDF8), Color(0xFF67E8F9))
+}
 
 @Composable
-fun isTaskFlowDark(themeMode: String): Boolean {
-    val systemDark = isSystemInDarkTheme()
-    return when (themeMode.uppercase()) {
-        "LIGHT" -> false
-        "DARK" -> true
-        else -> systemDark
-    }
+fun taskFlowHeroGradient(): List<Color> = heroGradientForDesign(LocalTaskFlowThemeStyle.current)
+
+fun isTaskFlowDark(@Suppress("UNUSED_PARAMETER") themeMode: String): Boolean = false
+
+private fun colorSchemeFor(design: String): ColorScheme = when (design) {
+    "BLOSSOM" -> BlossomPinkColorScheme
+    "MINT" -> MintGreenColorScheme
+    "PASTEL" -> RainbowPastelColorScheme
+    else -> SkyBlueColorScheme
 }
 
 @Composable
 fun TaskFlowTheme(
-    themeMode: String = "SYSTEM",
+    themeMode: String = "SKY",
     content: @Composable () -> Unit
 ) {
-    val darkTheme = isTaskFlowDark(themeMode)
-    val colorScheme = if (darkTheme) TaskFlowDarkColors else TaskFlowLightColors
-
+    val design = normalizeTaskFlowDesign(themeMode)
+    val colorScheme = colorSchemeFor(design)
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !darkTheme
-                controller.isAppearanceLightNavigationBars = !darkTheme
+                controller.isAppearanceLightStatusBars = true
+                controller.isAppearanceLightNavigationBars = true
             }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = TaskFlowTypography,
-        shapes = TaskFlowShapes,
-        content = content
+    val shapes = Shapes(
+        small = RoundedCornerShape(12.dp),
+        medium = RoundedCornerShape(18.dp),
+        large = RoundedCornerShape(24.dp),
+        extraLarge = RoundedCornerShape(28.dp)
     )
+
+    CompositionLocalProvider(LocalTaskFlowThemeStyle provides design) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = TaskFlowTypography,
+            shapes = shapes,
+            content = content
+        )
+    }
 }

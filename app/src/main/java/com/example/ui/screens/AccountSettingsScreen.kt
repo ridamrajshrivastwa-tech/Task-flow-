@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
@@ -77,12 +76,11 @@ import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DangerRose
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.TealAccent
+import com.example.ui.theme.taskFlowHeroGradient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +89,6 @@ import kotlinx.coroutines.withContext
 fun AccountSettingsScreen(
     prefs: UserPreferences,
     onSetUserName: (String) -> Unit,
-    onOpenRecoveryCentre: () -> Unit,
     onExportPersonalData: suspend () -> String,
     onRestorePersonalData: suspend (String) -> Int,
     onClearLocalData: suspend () -> Unit,
@@ -207,7 +204,7 @@ fun AccountSettingsScreen(
 
         // Identity Hero Card with tappable avatar upload
         item {
-            GradientHeroCard(colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)) {
+            GradientHeroCard(colors = taskFlowHeroGradient()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(20.dp)
@@ -334,10 +331,10 @@ fun AccountSettingsScreen(
             }
         }
 
-        // Backup & Recovery
+        // Local Backups
         item {
             Text(
-                "Backup & Recovery",
+                "Backups",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -346,15 +343,6 @@ fun AccountSettingsScreen(
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    AccountActionRow(
-                        icon = Icons.Rounded.RestoreFromTrash,
-                        tint = TealAccent,
-                        title = "Open TaskFlow Recovery Centre",
-                        subtitle = "Restore recently deleted items & backups",
-                        tag = "account_open_recovery_button",
-                        onClick = onOpenRecoveryCentre
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     AccountActionRow(
                         icon = Icons.Rounded.Download,
                         tint = RoyalBlue,

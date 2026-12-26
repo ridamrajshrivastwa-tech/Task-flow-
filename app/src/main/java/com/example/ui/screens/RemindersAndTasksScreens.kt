@@ -184,7 +184,7 @@ fun RemindersScreen(
             // Gradient Summary Header
             item {
                 GradientHeroCard(
-                    colors = listOf(Color(0xFF0F2557), RoyalBlue, ElectricBlue),
+                    colors = com.example.ui.theme.taskFlowHeroGradient(),
                     cornerRadius = 24.dp
                 ) {
                     Row(

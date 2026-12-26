@@ -101,18 +101,19 @@ import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.VioletAccent
 import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.taskFlowHeroGradient
 import com.example.util.TimeUtils
 import com.example.viewmodel.WeatherUiState
 
 private fun weatherGradientFor(code: Int, isDay: Boolean): List<Color> {
-    if (!isDay) return listOf(Color(0xFF060B1E), Color(0xFF172554), Color(0xFF312E81))
+    if (!isDay) return listOf(Color(0xFF7C8AF2), Color(0xFFA78BFA), Color(0xFF7DD3FC))
     return when (code) {
-        0, 1 -> listOf(Color(0xFF0369A1), Color(0xFF0284C7), Color(0xFF38BDF8))
-        2 -> listOf(DeepNavy, RoyalBlue, Color(0xFF38BDF8))
-        3, 45, 48 -> listOf(Color(0xFF1E293B), Color(0xFF334155), Color(0xFF475569))
-        51, 53, 55, 61, 63, 65, 80, 81, 82 -> listOf(Color(0xFF0F2557), Color(0xFF1E3A8A), Color(0xFF0284C7))
-        95, 96, 99 -> listOf(Color(0xFF0F172A), Color(0xFF312E81), Color(0xFF4338CA))
-        else -> listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
+        0, 1 -> listOf(Color(0xFF38BDF8), Color(0xFF60A5FA), Color(0xFF67E8F9))
+        2 -> listOf(Color(0xFF3B82F6), Color(0xFF60A5FA), Color(0xFFBAE6FD))
+        3, 45, 48 -> listOf(Color(0xFF60A5FA), Color(0xFF93C5FD), Color(0xFFC4B5FD))
+        51, 53, 55, 61, 63, 65, 80, 81, 82 -> listOf(Color(0xFF2B7CE9), Color(0xFF38BDF8), Color(0xFF67E8F9))
+        95, 96, 99 -> listOf(Color(0xFF7C8AF2), Color(0xFF8B5CF6), Color(0xFFF472B6))
+        else -> listOf(ElectricBlue, SkyBlue, Color(0xFF67E8F9))
     }
 }
 
@@ -769,7 +770,7 @@ fun ReportsScreen(
         ) {
             // Executive Score Hero Card
             item {
-                GradientHeroCard(colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)) {
+                GradientHeroCard(colors = taskFlowHeroGradient()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(22.dp),
                         verticalAlignment = Alignment.CenterVertically

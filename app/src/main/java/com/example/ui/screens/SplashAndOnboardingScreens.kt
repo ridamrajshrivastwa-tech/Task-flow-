@@ -77,10 +77,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.TaskFlowBrandMark
-import com.example.ui.theme.DeepNavy
+import com.example.ui.theme.BlossomPink
 import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.MintGreen
 import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.taskFlowHeroGradient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -111,7 +112,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    colors = listOf(Color(0xFF06112B), DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
+                    colors = taskFlowHeroGradient().ifEmpty { listOf(ElectricBlue, SkyBlue, BlossomPink, MintGreen) }
                 )
             ),
         contentAlignment = Alignment.Center
@@ -370,7 +371,7 @@ fun OnboardingScreen(
             },
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = RoyalBlue,
+                containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color.White
             ),
             modifier = Modifier

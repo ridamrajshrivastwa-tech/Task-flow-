@@ -48,7 +48,8 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PrivacyTip
-import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,10 +88,12 @@ import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.TaskFlowBrandMark
 import com.example.ui.navigation.TaskFlowRoutes
+import com.example.ui.theme.BlossomPink
 import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.IndigoAccent
+import com.example.ui.theme.LavenderAccent
+import com.example.ui.theme.MintGreen
 import com.example.ui.theme.RoseAccent
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
@@ -98,6 +101,8 @@ import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.VioletAccent
 import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.normalizeTaskFlowDesign
+import com.example.ui.theme.taskFlowHeroGradient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -229,7 +234,7 @@ fun ProfileAndSettingsScreen(
         // Premium Profile Hero Card
         item {
             GradientHeroCard(
-                colors = listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
+                colors = taskFlowHeroGradient()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(
@@ -357,64 +362,72 @@ fun ProfileAndSettingsScreen(
             }
         }
 
-        // Appearance Theme Cards
+        // Bright Pastel App Designs
         item {
-            SettingsCategoryLabel("Appearance")
+            SettingsCategoryLabel("App Design")
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ThemePreviewCard(
-                    title = "Light",
-                    selected = prefs.themeMode == "LIGHT",
-                    icon = Icons.Rounded.LightMode,
-                    swatchBg = Color(0xFFF3F6FC),
-                    swatchBar = Color(0xFF2563EB),
-                    onClick = { onSetThemeMode("LIGHT") },
-                    modifier = Modifier.weight(1f).testTag("theme_light_card")
-                )
-                ThemePreviewCard(
-                    title = "Dark",
-                    selected = prefs.themeMode == "DARK",
-                    icon = Icons.Rounded.DarkMode,
-                    swatchBg = Color(0xFF0F192D),
-                    swatchBar = Color(0xFF60A5FA),
-                    onClick = { onSetThemeMode("DARK") },
-                    modifier = Modifier.weight(1f).testTag("theme_dark_card")
-                )
-                ThemePreviewCard(
-                    title = "System",
-                    selected = prefs.themeMode == "SYSTEM",
-                    icon = Icons.Rounded.BrightnessAuto,
-                    swatchBg = Color(0xFF1E3A5F),
-                    swatchBar = Color(0xFF38BDF8),
-                    onClick = { onSetThemeMode("SYSTEM") },
-                    modifier = Modifier.weight(1f).testTag("theme_system_card")
-                )
+            val activeDesign = normalizeTaskFlowDesign(prefs.themeMode)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThemePreviewCard(
+                        title = "Sky Blue",
+                        selected = activeDesign == "SKY",
+                        icon = Icons.Rounded.LightMode,
+                        swatchBg = Color(0xFFE0F2FE),
+                        swatchBar = Color(0xFF2B7CE9),
+                        onClick = { onSetThemeMode("SKY") },
+                        modifier = Modifier.weight(1f).testTag("theme_sky_card")
+                    )
+                    ThemePreviewCard(
+                        title = "Pink Blossom",
+                        selected = activeDesign == "BLOSSOM",
+                        icon = Icons.Rounded.Spa,
+                        swatchBg = Color(0xFFFCE7F3),
+                        swatchBar = BlossomPink,
+                        onClick = { onSetThemeMode("BLOSSOM") },
+                        modifier = Modifier.weight(1f).testTag("theme_blossom_card")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThemePreviewCard(
+                        title = "Mint Green",
+                        selected = activeDesign == "MINT",
+                        icon = Icons.Rounded.Spa,
+                        swatchBg = Color(0xFFD1FAE5),
+                        swatchBar = MintGreen,
+                        onClick = { onSetThemeMode("MINT") },
+                        modifier = Modifier.weight(1f).testTag("theme_mint_card")
+                    )
+                    ThemePreviewCard(
+                        title = "Rainbow Pastel",
+                        selected = activeDesign == "PASTEL",
+                        icon = Icons.Rounded.Palette,
+                        swatchBg = Color(0xFFEDE9FE),
+                        swatchBar = LavenderAccent,
+                        onClick = { onSetThemeMode("PASTEL") },
+                        modifier = Modifier.weight(1f).testTag("theme_pastel_card")
+                    )
+                }
             }
         }
 
-        // Profile & Recovery
+        // Profile & Data
         item {
-            SettingsCategoryLabel("Profile & Recovery")
+            SettingsCategoryLabel("Profile & Data")
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsNavRow(
-                        title = "Profile & Data Settings",
-                        subtitle = "Photo, display name, backups & reset",
-                        icon = Icons.Rounded.ManageAccounts,
-                        accent = ElectricBlue
-                    ) { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) }
-                    SettingsDivider()
-                    SettingsNavRow(
-                        title = "Recovery Centre",
-                        subtitle = "30-day trash retention & JSON backups",
-                        icon = Icons.Rounded.RestoreFromTrash,
-                        accent = TealAccent
-                    ) { onNavigate(TaskFlowRoutes.RECOVERY_CENTRE) }
-                }
+                SettingsNavRow(
+                    title = "Profile & Data Settings",
+                    subtitle = "Photo, display name, JSON backups & reset",
+                    icon = Icons.Rounded.ManageAccounts,
+                    accent = ElectricBlue
+                ) { onNavigate(TaskFlowRoutes.ACCOUNT_SETTINGS) }
             }
         }
 
@@ -432,8 +445,15 @@ fun ProfileAndSettingsScreen(
                     ) { onNavigate(TaskFlowRoutes.REPORTS) }
                     SettingsDivider()
                     SettingsNavRow(
-                        title = "Smart Tools Hub",
-                        subtitle = "Customise favourite tools on Home",
+                        title = "Meditation",
+                        subtitle = "Calming sounds & custom audio files",
+                        icon = Icons.Rounded.Spa,
+                        accent = BlossomPink
+                    ) { onNavigate(TaskFlowRoutes.MEDITATION) }
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = "All Apps",
+                        subtitle = "Open every TaskFlow feature",
                         icon = Icons.Rounded.GridView,
                         accent = VioletAccent
                     ) { onNavigate(TaskFlowRoutes.TOOLS_HUB) }
@@ -566,8 +586,12 @@ fun ProfileAndSettingsScreen(
             ActivityResultContracts.OpenDocument()
         ) { uri ->
             if (uri != null) {
-                CustomRingtoneHelper.persistUriPermission(context, uri)
-                onSetSoundKey(CustomRingtoneHelper.encodeCustomUri(uri))
+                val persisted = CustomRingtoneHelper.importAndPersistCustomAudio(
+                    context = context,
+                    uri = uri,
+                    subDir = "alarm_audio"
+                )
+                onSetSoundKey(persisted)
                 showSoundDialog = false
             }
         }
@@ -672,7 +696,7 @@ fun ProfileAndSettingsScreen(
             title = { Text("TaskFlow", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Plan. Organise. Achieve.\n\nVersion 1.0.0\nAll-in-one productivity suite with reminders, alarms, calendar, world clock, timer, stopwatch, focus mode, habits, notes, live Indian weather, recovery centre, reports, and an AI voice assistant.",
+                    "Plan. Organise. Achieve.\n\nVersion 1.0.0\nAll-in-one bright pastel productivity suite with live time, weather, alarms with custom audio, meditation sound sanctuary, calendar, world clock, timer, stopwatch, focus mode, habits, notes, reports, and AI assistant.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

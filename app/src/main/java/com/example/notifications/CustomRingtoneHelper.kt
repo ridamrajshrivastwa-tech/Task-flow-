@@ -10,12 +10,14 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
+import android.webkit.MimeTypeMap
 import java.io.File
 
 private const val TAG = "CustomRingtoneHelper"
 
 object CustomRingtoneHelper {
     const val URI_PREFIX = "uri:"
+    const val FILE_PREFIX = "file:"
 
     @Volatile
     private var activeMediaPlayer: MediaPlayer? = null
@@ -25,15 +27,29 @@ object CustomRingtoneHelper {
 
     fun encodeCustomUri(uri: Uri): String = "$URI_PREFIX$uri"
 
-    fun isCustomUri(soundKey: String): Boolean = soundKey.startsWith(URI_PREFIX)
+    fun encodeCustomFile(file: File): String = "$FILE_PREFIX${file.absolutePath}"
+
+    fun isCustomUri(soundKey: String): Boolean =
+        soundKey.startsWith(URI_PREFIX) || soundKey.startsWith(FILE_PREFIX)
+
+    fun isCustomFile(soundKey: String): Boolean = soundKey.startsWith(FILE_PREFIX)
 
     fun extractUri(soundKey: String): Uri? {
-        if (!isCustomUri(soundKey)) return null
         return try {
-            Uri.parse(soundKey.removePrefix(URI_PREFIX))
+            when {
+                soundKey.startsWith(FILE_PREFIX) -> Uri.fromFile(File(soundKey.removePrefix(FILE_PREFIX)))
+                soundKey.startsWith(URI_PREFIX) -> Uri.parse(soundKey.removePrefix(URI_PREFIX))
+                else -> null
+            }
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun extractLocalFile(soundKey: String): File? {
+        if (!isCustomFile(soundKey)) return null
+        val path = soundKey.removePrefix(FILE_PREFIX)
+        return File(path).takeIf { it.exists() && it.length() > 0L }
     }
 
     /**
@@ -46,6 +62,45 @@ object CustomRingtoneHelper {
             context.contentResolver.takePersistableUriPermission(uri, flags)
         } catch (e: Exception) {
             Log.w(TAG, "Persistable URI permission unavailable: ${e.message}")
+        }
+    }
+
+    /**
+     * Copies any picked audio file into app-private storage so alarms and meditation
+     * continue playing reliably even after device reboots or URI permission resets.
+     * Falls back to encoding the persisted content URI if copying fails.
+     */
+    fun importAndPersistCustomAudio(
+        context: Context,
+        uri: Uri,
+        subDir: String = "alarm_audio"
+    ): String {
+        persistUriPermission(context, uri)
+        return try {
+            val dir = File(context.filesDir, subDir).apply { mkdirs() }
+            val rawName = resolveDisplayName(context, uri)
+                .replace(Regex("[^A-Za-z0-9._ -]"), "")
+                .trim()
+                .ifBlank { "Custom_Audio" }
+                .take(40)
+                .replace(' ', '_')
+            val mime = context.contentResolver.getType(uri)
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?.takeIf { it.isNotBlank() }
+                ?: "audio"
+            val dest = File(dir, "${System.currentTimeMillis()}_${rawName}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (dest.exists() && dest.length() > 0L) {
+                encodeCustomFile(dest)
+            } else {
+                dest.delete()
+                encodeCustomUri(uri)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not copy custom audio locally, using URI: ${e.message}")
+            encodeCustomUri(uri)
         }
     }
 
@@ -67,7 +122,12 @@ object CustomRingtoneHelper {
 
     fun labelFor(context: Context, soundKey: String): String {
         return when {
-            isCustomUri(soundKey) -> {
+            isCustomFile(soundKey) -> {
+                val name = File(soundKey.removePrefix(FILE_PREFIX)).nameWithoutExtension
+                val cleaned = name.replaceFirst(Regex("^\\d+_"), "").replace('_', ' ')
+                cleaned.ifBlank { "Custom Audio" }
+            }
+            soundKey.startsWith(URI_PREFIX) -> {
                 val uri = extractUri(soundKey)
                 if (uri != null) resolveDisplayName(context, uri) else "Custom Audio"
             }
@@ -98,19 +158,27 @@ object CustomRingtoneHelper {
     fun playAlertSound(context: Context, soundKey: String, isAlarm: Boolean, loop: Boolean = false) {
         stopSound()
         val appCtx = context.applicationContext
-        val uri = uriForSoundKey(appCtx, soundKey)
         val usage = if (isAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION_EVENT
         val attrs = AudioAttributes.Builder()
             .setUsage(usage)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setContentType(if (isCustomUri(soundKey)) AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        // Try MediaPlayer first for custom device files so looping & AudioAttributes work reliably
-        if (isCustomUri(soundKey) && uri != Uri.EMPTY) {
+        // Try MediaPlayer first for custom local files or picked device URIs
+        if (isCustomUri(soundKey)) {
+            val localFile = extractLocalFile(soundKey)
+            val uri = extractUri(soundKey)
             try {
                 val mp = MediaPlayer().apply {
                     setAudioAttributes(attrs)
-                    setDataSource(appCtx, uri)
+                    if (localFile != null) {
+                        setDataSource(localFile.absolutePath)
+                    } else if (uri != null && uri != Uri.EMPTY) {
+                        setDataSource(appCtx, uri)
+                    } else {
+                        release()
+                        throw IllegalStateException("Empty custom audio source")
+                    }
                     isLooping = loop
                     setOnCompletionListener { player ->
                         if (!loop) {
@@ -134,7 +202,8 @@ object CustomRingtoneHelper {
             }
         }
 
-        playFallbackRingtone(appCtx, isAlarm, attrs, customBuiltInUri = uri.takeIf { !isCustomUri(soundKey) }, loop = loop)
+        val builtInUri = uriForSoundKey(appCtx, soundKey).takeIf { !isCustomUri(soundKey) }
+        playFallbackRingtone(appCtx, isAlarm, attrs, customBuiltInUri = builtInUri, loop = loop)
     }
 
     private fun playFallbackRingtone(
@@ -188,6 +257,5 @@ object CustomRingtoneHelper {
         }
     }
 
-    // Small helper for readability with local file paths if ever needed
     fun existsLocal(path: String): Boolean = File(path).exists()
 }

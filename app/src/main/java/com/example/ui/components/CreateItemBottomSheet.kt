@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatItalic
-import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -626,7 +626,7 @@ fun NoteEditorSheet(
                         Icon(Icons.Rounded.Title, contentDescription = "Insert heading", modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = { appendFormat("• Bullet point") }) {
-                        Icon(Icons.Rounded.FormatListBulleted, contentDescription = "Insert bullet item", modifier = Modifier.size(20.dp))
+                        Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = "Insert bullet item", modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = { appendFormat("☐ Task item") }) {
                         Icon(Icons.Rounded.CheckBox, contentDescription = "Insert checklist item", modifier = Modifier.size(20.dp))
@@ -670,7 +670,7 @@ fun NoteEditorSheet(
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.65f),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(4.dp)
@@ -986,8 +986,12 @@ fun SoundPickerSection(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            CustomRingtoneHelper.persistUriPermission(context, uri)
-            onSelectSound(CustomRingtoneHelper.encodeCustomUri(uri))
+            val persistedKey = CustomRingtoneHelper.importAndPersistCustomAudio(
+                context = context,
+                uri = uri,
+                subDir = if (isAlarm) "alarm_audio" else "reminder_audio"
+            )
+            onSelectSound(persistedKey)
         }
     }
 
@@ -1035,7 +1039,7 @@ fun SoundPickerSection(
                 Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (isCustomSelected) selectedLabel else "Pick from Mobile",
+                    text = if (isCustomSelected) selectedLabel else if (isAlarm) "Pick Any Audio File" else "Pick from Mobile",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

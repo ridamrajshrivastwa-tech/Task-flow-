@@ -73,17 +73,16 @@ object CloudRecordMappers {
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                val value = obj.opt(key)
-                if (value == null || value == JSONObject.NULL) continue
-                when (value) {
-                    is JSONArray -> {
-                        val list = mutableListOf<String>()
-                        for (i in 0 until value.length()) {
-                            list.add(value.optString(i))
-                        }
-                        result[key] = list
+                val value = obj.opt(key) ?: continue
+                if (value == JSONObject.NULL) continue
+                result[key] = if (value is JSONArray) {
+                    val list = mutableListOf<String>()
+                    for (i in 0 until value.length()) {
+                        list.add(value.optString(i))
                     }
-                    else -> result[key] = value
+                    list
+                } else {
+                    value
                 }
             }
             result

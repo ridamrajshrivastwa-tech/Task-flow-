@@ -77,13 +77,13 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.StyledCard
 import com.example.ui.components.SubScreenTopBar
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.IndigoAccent
+import com.example.ui.theme.LavenderAccent
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.taskFlowHeroGradient
 import com.example.util.TimeUtils
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -171,8 +171,8 @@ fun AlarmsScreen(
             // Next Alarm Hero Card
             item {
                 GradientHeroCard(
-                    colors = if (nextAlarm != null) listOf(DeepNavy, RoyalBlue, ElectricBlue, SkyBlue)
-                    else listOf(Color(0xFF1E293B), Color(0xFF334155))
+                    colors = if (nextAlarm != null) taskFlowHeroGradient()
+                    else listOf(Color(0xFF93C5FD), Color(0xFFBAE6FD))
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
@@ -486,8 +486,8 @@ fun WorldClockScreen(
             // Local Reference Time Hero Card
             item {
                 GradientHeroCard(
-                    colors = if (localIsDay) listOf(DeepNavy, RoyalBlue, SkyBlue)
-                    else listOf(Color(0xFF090D24), Color(0xFF1E1B4B), Color(0xFF312E81))
+                    colors = if (localIsDay) taskFlowHeroGradient()
+                    else listOf(Color(0xFF7C8AF2), Color(0xFFA78BFA), Color(0xFFF472B6))
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(22.dp),
@@ -544,7 +544,7 @@ fun WorldClockScreen(
                     val isDay = isDaytimeInZone(item.timeZoneId, nowMillis)
                     val flag = remember(item.country) { countryFlagEmoji(item.country) }
                     val accentColors = if (isDay) listOf(Color(0xFFF59E0B), Color(0xFFFBBF24))
-                    else listOf(Color(0xFF312E81), Color(0xFF6366F1))
+                    else listOf(LavenderAccent, Color(0xFFA78BFA))
 
                     StyledCard(modifier = Modifier.fillMaxWidth()) {
                         Row(

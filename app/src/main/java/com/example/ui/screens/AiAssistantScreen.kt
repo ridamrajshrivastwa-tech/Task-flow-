@@ -98,13 +98,13 @@ import androidx.core.content.ContextCompat
 import com.example.data.local.AiMessageEntity
 import com.example.ui.components.StyledCard
 import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.IndigoAccent
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.VioletAccent
+import com.example.ui.theme.taskFlowHeroGradient
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.PendingConfirmation
 import java.util.Locale
@@ -350,7 +350,7 @@ fun AiAssistantScreen(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.linearGradient(listOf(DeepNavy, RoyalBlue, SkyBlue))),
+                            .background(Brush.linearGradient(taskFlowHeroGradient())),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -446,8 +446,8 @@ fun AiAssistantScreen(
                                 .clip(CircleShape)
                                 .background(
                                     Brush.radialGradient(
-                                        if (isListening) listOf(Color(0xFFF87171), Color(0xFFDC2626))
-                                        else listOf(SkyBlue, ElectricBlue, DeepNavy)
+                                        if (isListening) listOf(Color(0xFFF9A8D4), Color(0xFFEC487A))
+                                        else taskFlowHeroGradient()
                                     )
                                 )
                                 .clickable { triggerMic() }
