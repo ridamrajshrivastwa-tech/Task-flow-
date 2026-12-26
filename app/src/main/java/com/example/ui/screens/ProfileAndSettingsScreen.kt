@@ -32,7 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -647,7 +650,10 @@ fun ProfileAndSettingsScreen(
             },
             title = { Text("Default Reminder Ringtone", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     CustomRingtoneHelper.REMINDER_SOUNDS.forEach { opt ->
                         val selected = CustomRingtoneHelper.resolveSound(prefs.defaultSoundKey, isAlarm = false).key == opt.key
                         val playing = previewingKey == opt.key
@@ -709,7 +715,10 @@ fun ProfileAndSettingsScreen(
             },
             title = { Text("Default Alarm Ringtone", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     CustomRingtoneHelper.ALARM_SOUNDS.forEach { opt ->
                         val selected = CustomRingtoneHelper.resolveSound(prefs.defaultAlarmSoundKey, isAlarm = true).key == opt.key
                         val playing = previewingKey == opt.key
@@ -772,9 +781,15 @@ fun ProfileAndSettingsScreen(
             },
             title = { Text("Timer Defaults", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text("Default Duration", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(5, 10, 15, 25, 45).forEach { mins ->
                             val selected = prefs.defaultTimerMinutes == mins
                             Surface(

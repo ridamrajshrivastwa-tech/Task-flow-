@@ -2,9 +2,12 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.speech.tts.TextToSpeech
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import java.util.Locale
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -52,11 +55,17 @@ import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Water
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -213,9 +222,37 @@ fun MeditationScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val player = remember(context) { MeditationAudioPlayer(context) }
+    val player = remember(context) {
+        MeditationAudioPlayer(context) { err ->
+            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+        }
+    }
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val volumes by player.volumes.collectAsStateWithLifecycle()
+
+    var ttsReady by remember { mutableStateOf(false) }
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var voiceGuideEnabled by remember { mutableStateOf(true) }
+    var autoAdvanceGuided by remember { mutableStateOf(true) }
+
+    DisposableEffect(context) {
+        var engineRef: TextToSpeech? = null
+        engineRef = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engineRef?.language = Locale.getDefault()
+                engineRef?.setSpeechRate(0.88f)
+                engineRef?.setPitch(0.96f)
+                ttsReady = true
+            }
+        }
+        ttsEngine = engineRef
+        onDispose {
+            runCatching { engineRef?.stop() }
+            runCatching { engineRef?.shutdown() }
+            ttsEngine = null
+            ttsReady = false
+        }
+    }
 
     DisposableEffect(player) {
         onDispose { player.release() }
@@ -231,11 +268,13 @@ fun MeditationScreen(
     var immersiveMode by remember { mutableStateOf(false) }
     var selectedMinutes by remember { mutableIntStateOf(10) } // 0 = continuous
     var remainingSeconds by remember { mutableIntStateOf(10 * 60) }
+    var elapsedSessionSeconds by remember { mutableIntStateOf(0) }
     var bellIntervalMinutes by remember { mutableIntStateOf(2) } // 0 = off
     var selectedBreath by remember { mutableStateOf(BREATH_PATTERNS.first()) }
     var breathPhaseIdx by remember { mutableIntStateOf(0) }
     var breathCountdown by remember { mutableIntStateOf(BREATH_PATTERNS.first().phases.first().second) }
     var guidedStepIdx by remember { mutableIntStateOf(0) }
+    var guidedStepElapsed by remember { mutableIntStateOf(0) }
     var customAudioUri by remember { mutableStateOf<Uri?>(null) }
     var customAudioVolume by remember { mutableFloatStateOf(0.65f) }
 
@@ -262,6 +301,25 @@ fun MeditationScreen(
         )
     }
 
+    fun speakGuidedStep(index: Int, userTriggered: Boolean = false) {
+        if (!voiceGuideEnabled && !userTriggered) return
+        val engine = ttsEngine
+        if (engine == null || !ttsReady) {
+            if (userTriggered) {
+                Toast.makeText(context, "Voice guide is warming up. Please try again in a moment.", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val (stepTitle, stepBody) = guidedSteps[index.coerceIn(0, guidedSteps.lastIndex)]
+        runCatching {
+            engine.speak("Step ${index + 1}. $stepTitle. $stepBody", TextToSpeech.QUEUE_FLUSH, null, "med_guide_$index")
+        }
+    }
+
+    fun stopVoiceGuide() {
+        runCatching { ttsEngine?.stop() }
+    }
+
     fun recordSession(label: String, mins: Int) {
         val entry = MeditationHistoryEntry(
             id = "m_${System.currentTimeMillis()}",
@@ -272,19 +330,29 @@ fun MeditationScreen(
         onSaveHistoryJson(serializeHistory(listOf(entry) + historyEntries))
     }
 
+    fun startSessionIfStopped() {
+        if (selectedMinutes > 0 && remainingSeconds <= 0) {
+            remainingSeconds = selectedMinutes * 60
+        }
+        if (!isPlaying) {
+            player.play()
+        }
+    }
+
     val activeTrackCount = remember(volumes, customAudioUri) {
         volumes.count { it.value > 0.01f } + if (customAudioUri != null) 1 else 0
     }
 
-    LaunchedEffect(isPlaying, selectedMinutes, selectedBreath, bellIntervalMinutes) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) {
+            stopVoiceGuide()
+            return@LaunchedEffect
+        }
         var phaseElapsed = 0
-        var totalElapsed = 0
-        breathPhaseIdx = 0
-        breathCountdown = selectedBreath.phases.first().second
+        breathCountdown = selectedBreath.phases[breathPhaseIdx % selectedBreath.phases.size].second
         while (isPlaying) {
             delay(1000L)
-            totalElapsed++
+            elapsedSessionSeconds++
             phaseElapsed++
 
             // Breathing guidance
@@ -298,11 +366,24 @@ fun MeditationScreen(
                 breathCountdown = remPhase
             }
 
-            // Guided step progression
-            guidedStepIdx = (totalElapsed / 35) % guidedSteps.size
+            // Guided meditation step auto-advance (every 35s only when on Guided tab with auto-advance on)
+            if (activeTab == "GUIDED" && autoAdvanceGuided) {
+                guidedStepElapsed++
+                if (guidedStepElapsed >= 35) {
+                    guidedStepElapsed = 0
+                    val nextIdx = (guidedStepIdx + 1) % guidedSteps.size
+                    guidedStepIdx = nextIdx
+                    player.playSingingBowlChime(0.55f)
+                    speakGuidedStep(nextIdx)
+                }
+            }
 
             // Interval singing bowl bell
-            if (bellIntervalMinutes > 0 && totalElapsed % (bellIntervalMinutes * 60) == 0 && remainingSeconds > 10) {
+            if (bellIntervalMinutes > 0 &&
+                elapsedSessionSeconds > 0 &&
+                elapsedSessionSeconds % (bellIntervalMinutes * 60) == 0 &&
+                (selectedMinutes == 0 || remainingSeconds > 10)
+            ) {
                 player.playSingingBowlChime(0.65f)
             }
 
@@ -317,6 +398,7 @@ fun MeditationScreen(
                     }
                 } else {
                     player.playSingingBowlChime(0.8f)
+                    stopVoiceGuide()
                     player.stop()
                     val sessionTitle = when (activeTab) {
                         "GUIDED" -> "Guided Audio Meditation"
@@ -325,32 +407,48 @@ fun MeditationScreen(
                     }
                     recordSession(sessionTitle, selectedMinutes)
                     remainingSeconds = selectedMinutes * 60
+                    elapsedSessionSeconds = 0
+                    guidedStepElapsed = 0
                     Toast.makeText(context, "Meditation session complete & saved!", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    fun toggleSession() {
+    fun toggleSession(speakIfGuided: Boolean = true) {
         if (isPlaying) {
+            stopVoiceGuide()
             player.pause()
         } else {
-            if (selectedMinutes > 0 && remainingSeconds <= 0) {
-                remainingSeconds = selectedMinutes * 60
+            startSessionIfStopped()
+            if (activeTab == "GUIDED" && speakIfGuided) {
+                player.playSingingBowlChime(0.55f)
+                speakGuidedStep(guidedStepIdx)
             }
-            player.play()
         }
     }
 
     fun stopSession() {
-        if (isPlaying && selectedMinutes > 0) {
-            val doneMin = ((selectedMinutes * 60) - remainingSeconds) / 60
+        stopVoiceGuide()
+        if (isPlaying) {
+            val doneMin = if (selectedMinutes > 0) {
+                ((selectedMinutes * 60) - remainingSeconds) / 60
+            } else {
+                elapsedSessionSeconds / 60
+            }
             if (doneMin >= 1) {
-                recordSession("Meditation Session", doneMin)
+                val label = when (activeTab) {
+                    "GUIDED" -> "Guided Audio Meditation"
+                    "BREATHE" -> selectedBreath.title
+                    else -> "Meditation Session"
+                }
+                recordSession(label, doneMin)
             }
         }
         player.stop()
         remainingSeconds = selectedMinutes * 60
+        elapsedSessionSeconds = 0
+        guidedStepElapsed = 0
         breathPhaseIdx = 0
         breathCountdown = selectedBreath.phases.first().second
     }
@@ -365,6 +463,7 @@ fun MeditationScreen(
     val phaseLabel = selectedBreath.phases[breathPhaseIdx % selectedBreath.phases.size].first
 
     if (immersiveMode) {
+        BackHandler { immersiveMode = false }
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -382,7 +481,7 @@ fun MeditationScreen(
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
                 modifier = Modifier.padding(28.dp)
             ) {
                 Text("MEDITATION SANCTUARY", style = MaterialTheme.typography.labelLarge, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.85f))
@@ -411,6 +510,23 @@ fun MeditationScreen(
                                 color = Color.White
                             )
                         }
+                    }
+                }
+                if (activeTab == "GUIDED") {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Step ${guidedStepIdx + 1}/${guidedSteps.size} • ${guidedSteps[guidedStepIdx].first}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = guidedSteps[guidedStepIdx].second,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.9f),
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -621,7 +737,10 @@ fun MeditationScreen(
                     ).forEach { (key, label) ->
                         FilterChip(
                             selected = activeTab == key,
-                            onClick = { activeTab = key },
+                            onClick = {
+                                activeTab = key
+                                if (key != "GUIDED") stopVoiceGuide()
+                            },
                             label = { Text(label, fontWeight = FontWeight.SemiBold) }
                         )
                     }
@@ -855,7 +974,7 @@ fun MeditationScreen(
                                                 selectedBreath = pattern
                                                 breathPhaseIdx = 0
                                                 breathCountdown = pattern.phases.first().second
-                                                if (!isPlaying) player.play()
+                                                startSessionIfStopped()
                                             }
                                         ) {
                                             Row(
@@ -879,27 +998,194 @@ fun MeditationScreen(
 
                 "GUIDED" -> {
                     item {
+                        val stepProgress = ((guidedStepIdx + 1).toFloat() / guidedSteps.size.toFloat()).coerceIn(0f, 1f)
                         StyledCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                AccentBadge("Step ${guidedStepIdx + 1} of ${guidedSteps.size}", BrandPurple, icon = Icons.Rounded.SelfImprovement)
-                                Text(guidedSteps[guidedStepIdx].first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text(guidedSteps[guidedStepIdx].second, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AccentBadge(
+                                        "Step ${guidedStepIdx + 1} of ${guidedSteps.size}",
+                                        BrandPurple,
+                                        icon = Icons.Rounded.SelfImprovement
+                                    )
+                                    FilterChip(
+                                        selected = voiceGuideEnabled,
+                                        onClick = {
+                                            voiceGuideEnabled = !voiceGuideEnabled
+                                            if (!voiceGuideEnabled) stopVoiceGuide()
+                                            else speakGuidedStep(guidedStepIdx, userTriggered = true)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (voiceGuideEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text(if (voiceGuideEnabled) "Voice On" else "Muted") }
+                                    )
+                                }
+
+                                LinearProgressIndicator(
+                                    progress = { stepProgress },
+                                    color = BrandPurple,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                )
+
+                                Text(
+                                    guidedSteps[guidedStepIdx].first,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    guidedSteps[guidedStepIdx].second,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { toggleSession(speakIfGuided = true) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f).testTag("guided_start_pause_button")
+                                    ) {
+                                        Icon(
+                                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isPlaying) "Pause Guide" else "Start Guided", fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { speakGuidedStep(guidedStepIdx, userTriggered = true) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.testTag("guided_read_step_button")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Read current step aloud", modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Listen")
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
                                     OutlinedButton(
                                         onClick = {
-                                            guidedStepIdx = (guidedStepIdx - 1 + guidedSteps.size) % guidedSteps.size
-                                            player.playSingingBowlChime(0.6f)
+                                            val prevIdx = (guidedStepIdx - 1 + guidedSteps.size) % guidedSteps.size
+                                            guidedStepIdx = prevIdx
+                                            guidedStepElapsed = 0
+                                            player.playSingingBowlChime(0.55f)
+                                            speakGuidedStep(prevIdx)
                                         },
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) { Text("Previous") }
-                                    Button(
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).testTag("guided_prev_button")
+                                    ) {
+                                        Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Previous")
+                                    }
+                                    OutlinedButton(
                                         onClick = {
-                                            guidedStepIdx = (guidedStepIdx + 1) % guidedSteps.size
-                                            player.playSingingBowlChime(0.6f)
-                                            if (!isPlaying) player.play()
+                                            val nextIdx = (guidedStepIdx + 1) % guidedSteps.size
+                                            guidedStepIdx = nextIdx
+                                            guidedStepElapsed = 0
+                                            player.playSingingBowlChime(0.55f)
+                                            startSessionIfStopped()
+                                            speakGuidedStep(nextIdx)
                                         },
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) { Text("Next Step") }
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).testTag("guided_next_button")
+                                    ) {
+                                        Text("Next Step")
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilterChip(
+                                        selected = autoAdvanceGuided,
+                                        onClick = { autoAdvanceGuided = !autoAdvanceGuided },
+                                        label = { Text(if (autoAdvanceGuided) "Auto-Advance: 35s" else "Manual Steps") }
+                                    )
+                                    if (isPlaying && autoAdvanceGuided) {
+                                        Text(
+                                            "Next in ${(35 - guidedStepElapsed).coerceAtLeast(0)}s",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Clickable 5-step roadmap
+                    items(guidedSteps.size) { idx ->
+                        val (title, subtitle) = guidedSteps[idx]
+                        val isCurrent = idx == guidedStepIdx
+                        val isDone = idx < guidedStepIdx
+                        StyledCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.surface,
+                            borderColor = if (isCurrent) BrandPurple else MaterialTheme.colorScheme.outlineVariant,
+                            onClick = {
+                                guidedStepIdx = idx
+                                guidedStepElapsed = 0
+                                player.playSingingBowlChime(0.5f)
+                                speakGuidedStep(idx)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isCurrent -> BrandPurple
+                                                isDone -> SuccessEmerald
+                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isDone) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Text(
+                                            "${idx + 1}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                                 }
                             }
                         }

@@ -51,7 +51,7 @@ object NotePdfExporter {
                 }
 
                 val safeTitle = title.ifBlank { "Untitled Note" }
-                val cleanBody = body.ifBlank { "(Empty note)" }
+                val cleanBody = NoteRichText.stripMarkdown(body).ifBlank { "(Empty note)" }
                 val metaText = "$category  •  Updated ${TimeUtils.formatShortDateTime(updatedAtMillis)}  •  RR REMINDER"
 
                 val bodyLayout = StaticLayout.Builder

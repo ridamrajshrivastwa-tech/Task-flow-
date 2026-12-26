@@ -80,7 +80,10 @@ object MeditationCatalog {
     val SINGING_BOWL_RES_ID: Int = R.raw.sfx_singing_bowl
 }
 
-class MeditationAudioPlayer(context: Context) {
+class MeditationAudioPlayer(
+    context: Context,
+    private val onError: ((String) -> Unit)? = null
+) {
     private val appContext = context.applicationContext
     private val players = mutableMapOf<String, MediaPlayer>()
     private var chimePlayer: MediaPlayer? = null
@@ -206,6 +209,9 @@ class MeditationAudioPlayer(context: Context) {
             if (!mp.isPlaying) mp.start()
         } catch (e: Exception) {
             Log.w(TAG, "Unable to play custom meditation audio URI", e)
+            runCatching { customFilePlayer?.release() }
+            customFilePlayer = null
+            onError?.invoke("Could not play selected audio file. Try an MP3 or WAV file.")
         }
     }
 

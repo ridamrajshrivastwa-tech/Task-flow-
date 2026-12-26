@@ -214,6 +214,7 @@ fun RemindersScreen(
     onDelete: (Int) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var tab by remember { mutableStateOf("UPCOMING") } // UPCOMING, HISTORY
     var query by remember { mutableStateOf("") }
     var quickAddText by remember { mutableStateOf("") }
@@ -358,7 +359,9 @@ fun RemindersScreen(
                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                         putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your reminder...")
                                     }
-                                    runCatching { voiceLauncher.launch(intent) }
+                                    runCatching { voiceLauncher.launch(intent) }.onFailure {
+                                        Toast.makeText(context, "Voice input is not available on this device.", Toast.LENGTH_SHORT).show()
+                                    }
                                 }) {
                                     Icon(Icons.Rounded.Mic, contentDescription = "Voice reminder", tint = MaterialTheme.colorScheme.primary)
                                 }

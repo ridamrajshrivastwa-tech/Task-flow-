@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -119,6 +120,7 @@ import com.example.ui.theme.VioletAccent
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.taskFlowHeroGradient
 import com.example.util.NotePdfExporter
+import com.example.util.NoteRichText
 import com.example.util.TimeUtils
 import java.util.Calendar
 
@@ -425,10 +427,18 @@ fun NotesScreen(
                                 } else {
                                     if (cleanBody.isNotBlank()) {
                                         Spacer(Modifier.height(8.dp))
+                                        val bodyColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        val styledBody = remember(cleanBody, accent, bodyColor) {
+                                            NoteRichText.renderMarkdown(
+                                                text = cleanBody,
+                                                headingColor = accent,
+                                                baseColor = bodyColor
+                                            )
+                                        }
                                         Text(
-                                            text = cleanBody,
+                                            text = styledBody,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = bodyColor,
                                             maxLines = if (checklistEntries.isEmpty()) 4 else 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -546,7 +556,7 @@ fun NotesScreen(
     }
 
     summaryNote?.let { target ->
-        val clean = NoteContentCodec.stripImageTags(target.content)
+        val clean = NoteRichText.stripMarkdown(NoteContentCodec.stripImageTags(target.content))
         val summaryText = remember(target) { BrahmastraAnalytics.smartSummarizeNote(target.title, clean) }
         val actionItems = remember(target) { BrahmastraAnalytics.extractActionItems(clean) }
         AlertDialog(
@@ -1182,7 +1192,10 @@ fun HabitTrackerScreen(
             onDismissRequest = { showAddDialog = false; editingHabit = null },
             title = { Text(if (editingHabit == null) "New Habit" else "Edit Habit", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },

@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -299,16 +301,24 @@ fun AlarmsScreen(
                                 onCheckedChange = { enabled ->
                                     val next = bedtimeSchedule.copy(enabled = enabled)
                                     onSaveBedtime(next)
+                                    val existingWake = alarms.firstOrNull { it.label == "Wake-Up (Bedtime Schedule)" }
                                     if (enabled) {
                                         onSave(
-                                            AlarmEntity(
+                                            (existingWake ?: AlarmEntity(
                                                 label = "Wake-Up (Bedtime Schedule)",
                                                 hour = next.wakeHour,
                                                 minute = next.wakeMinute,
                                                 repeatDaysCsv = "2,3,4,5,6",
                                                 soundKey = next.soundKey
+                                            )).copy(
+                                                hour = next.wakeHour,
+                                                minute = next.wakeMinute,
+                                                soundKey = next.soundKey,
+                                                isEnabled = true
                                             )
                                         )
+                                    } else if (existingWake != null && existingWake.isEnabled) {
+                                        onSave(existingWake.copy(isEnabled = false))
                                     }
                                 }
                             )
@@ -330,7 +340,24 @@ fun AlarmsScreen(
                             OutlinedButton(
                                 onClick = {
                                     TimePickerDialog(context, { _, h, m ->
-                                        onSaveBedtime(bedtimeSchedule.copy(wakeHour = h, wakeMinute = m))
+                                        val next = bedtimeSchedule.copy(wakeHour = h, wakeMinute = m)
+                                        onSaveBedtime(next)
+                                        if (next.enabled) {
+                                            val existingWake = alarms.firstOrNull { it.label == "Wake-Up (Bedtime Schedule)" }
+                                            onSave(
+                                                (existingWake ?: AlarmEntity(
+                                                    label = "Wake-Up (Bedtime Schedule)",
+                                                    hour = h,
+                                                    minute = m,
+                                                    repeatDaysCsv = "2,3,4,5,6",
+                                                    soundKey = next.soundKey
+                                                )).copy(
+                                                    hour = h,
+                                                    minute = m,
+                                                    isEnabled = true
+                                                )
+                                            )
+                                        }
                                     }, bedtimeSchedule.wakeHour, bedtimeSchedule.wakeMinute, use24HourClock).show()
                                 },
                                 shape = RoundedCornerShape(12.dp),
@@ -821,14 +848,33 @@ fun WorldClockScreen(
                             }
                         }
                         if (showDiffCalculator) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                val quickZones = listOf(
-                                    "IST" to "Asia/Kolkata",
-                                    "London" to "Europe/London",
-                                    "Dubai" to "Asia/Dubai",
-                                    "Tokyo" to "Asia/Tokyo",
-                                    "NYC" to "America/New_York"
-                                )
+                            val quickZones = listOf(
+                                "IST" to "Asia/Kolkata",
+                                "London" to "Europe/London",
+                                "Dubai" to "Asia/Dubai",
+                                "Singapore" to "Asia/Singapore",
+                                "Tokyo" to "Asia/Tokyo",
+                                "NYC" to "America/New_York",
+                                "Sydney" to "Australia/Sydney"
+                            )
+                            Text("From:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            ) {
+                                quickZones.forEach { (lbl, tz) ->
+                                    FilterChip(
+                                        selected = compareFromZone == tz,
+                                        onClick = { compareFromZone = tz },
+                                        label = { Text(lbl, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            Text("To:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            ) {
                                 quickZones.forEach { (lbl, tz) ->
                                     FilterChip(
                                         selected = compareToZone == tz,

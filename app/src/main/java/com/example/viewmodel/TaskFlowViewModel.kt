@@ -121,6 +121,9 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
             _timerState.value = _timerState.value.copy(
                 soundKey = prefs.defaultTimerSoundKey.ifBlank { "reminder_rapid_beep" }
             )
+            if (_multiTimers.value.any { it.isRunning }) {
+                ensureMultiTimerTicker()
+            }
         }
     }
 
@@ -331,6 +334,7 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
 
     fun configureFocus(mode: String, minutes: Int) {
         focusJob?.cancel()
+        TaskFlowScheduler.cancelTimer(appContext)
         _focusState.value = FocusState(
             mode = mode,
             selectedMinutes = minutes.coerceIn(1, 180),

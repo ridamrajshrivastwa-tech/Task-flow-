@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,10 +85,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.util.NoteRichText
 import coil.compose.AsyncImage
 import com.example.data.local.AlarmEntity
 import com.example.data.local.CalendarEventEntity
@@ -660,7 +664,9 @@ fun NoteEditorSheet(
     val initialPinned = existing?.isPinned ?: false
 
     var title by remember { mutableStateOf(initialTitle) }
-    var content by remember { mutableStateOf(initialBody) }
+    var contentField by remember { mutableStateOf(TextFieldValue(initialBody, TextRange(initialBody.length))) }
+    val content = contentField.text
+    var isPreviewMode by remember { mutableStateOf(false) }
     var attachedImages by remember { mutableStateOf(initialImages) }
     var fileAttachments by remember { mutableStateOf(existingMeta.fileAttachments) }
     var folder by remember { mutableStateOf(existingMeta.folder) }
@@ -676,7 +682,8 @@ fun NoteEditorSheet(
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
-                content = if (content.isBlank()) spoken else "$content $spoken"
+                val nextText = if (content.isBlank()) spoken else "$content $spoken"
+                contentField = TextFieldValue(nextText, TextRange(nextText.length))
             }
         }
     }
@@ -744,9 +751,23 @@ fun NoteEditorSheet(
         }
     }
 
-    fun appendFormat(snippet: String) {
-        content = if (content.isBlank()) snippet else "$content\n$snippet"
+    val headingColor = MaterialTheme.colorScheme.primary
+    val markerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val baseTextColor = MaterialTheme.colorScheme.onSurface
+    val editorVisualTransformation = remember(headingColor, markerColor) {
+        NoteRichText.editorVisualTransformation(headingColor = headingColor, markerColor = markerColor)
     }
+
+    val currentLinePrefixCheck = remember(contentField) {
+        val t = contentField.text
+        val s = minOf(contentField.selection.start, contentField.selection.end).coerceIn(0, t.length)
+        val lineStart = t.lastIndexOf('\n', (s - 1).coerceAtLeast(0)).let { if (s == 0 || it == -1) 0 else it + 1 }
+        val lineEnd = t.indexOf('\n', s).let { if (it == -1) t.length else it }
+        t.substring(lineStart, lineEnd).trimStart()
+    }
+    val isHeadingActive = currentLinePrefixCheck.startsWith("# ") || currentLinePrefixCheck.startsWith("## ") || currentLinePrefixCheck.startsWith("### ")
+    val isBulletActive = currentLinePrefixCheck.startsWith("• ")
+    val isChecklistActive = currentLinePrefixCheck.startsWith("☐ ") || currentLinePrefixCheck.startsWith("☑ ") || currentLinePrefixCheck.startsWith("- [ ] ") || currentLinePrefixCheck.startsWith("- [x] ")
 
     ModalBottomSheet(
         onDismissRequest = ::requestClose,
@@ -780,7 +801,7 @@ fun NoteEditorSheet(
                             selected = false,
                             onClick = {
                                 title = tmpl.title
-                                content = tmpl.body
+                                contentField = TextFieldValue(tmpl.body, TextRange(tmpl.body.length))
                                 category = tmpl.category
                             },
                             label = { Text(tmpl.label) }
@@ -798,7 +819,7 @@ fun NoteEditorSheet(
                 modifier = Modifier.fillMaxWidth().testTag("note_title_input")
             )
 
-            // Rich Text Formatting Toolbar + Photo Picker
+            // Rich Text Formatting Toolbar + Photo Picker + Preview Toggle
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
@@ -809,20 +830,65 @@ fun NoteEditorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    IconButton(onClick = { content = if (content.isBlank()) "**Bold text**" else "$content **bold**" }) {
-                        Icon(Icons.Rounded.FormatBold, contentDescription = "Insert bold text", modifier = Modifier.size(20.dp))
+                    IconButton(
+                        onClick = {
+                            isPreviewMode = false
+                            contentField = NoteRichText.applyInlineFormat(contentField, "**", "bold text")
+                        },
+                        modifier = Modifier.testTag("note_format_bold")
+                    ) {
+                        Icon(Icons.Rounded.FormatBold, contentDescription = "Bold", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = { content = if (content.isBlank()) "_Italic text_" else "$content _italic_" }) {
-                        Icon(Icons.Rounded.FormatItalic, contentDescription = "Insert italic text", modifier = Modifier.size(20.dp))
+                    IconButton(
+                        onClick = {
+                            isPreviewMode = false
+                            contentField = NoteRichText.applyInlineFormat(contentField, "_", "italic text")
+                        },
+                        modifier = Modifier.testTag("note_format_italic")
+                    ) {
+                        Icon(Icons.Rounded.FormatItalic, contentDescription = "Italic", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = { appendFormat("# Heading") }) {
-                        Icon(Icons.Rounded.Title, contentDescription = "Insert heading", modifier = Modifier.size(20.dp))
+                    IconButton(
+                        onClick = {
+                            isPreviewMode = false
+                            contentField = NoteRichText.toggleLinePrefix(contentField, "# ")
+                        },
+                        modifier = Modifier.testTag("note_format_heading")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Title,
+                            contentDescription = "Toggle heading",
+                            tint = if (isHeadingActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    IconButton(onClick = { appendFormat("• Bullet point") }) {
-                        Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = "Insert bullet item", modifier = Modifier.size(20.dp))
+                    IconButton(
+                        onClick = {
+                            isPreviewMode = false
+                            contentField = NoteRichText.toggleLinePrefix(contentField, "• ")
+                        },
+                        modifier = Modifier.testTag("note_format_bullet")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.FormatListBulleted,
+                            contentDescription = "Toggle bullet list",
+                            tint = if (isBulletActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    IconButton(onClick = { appendFormat("☐ Task item") }) {
-                        Icon(Icons.Rounded.CheckBox, contentDescription = "Insert checklist item", modifier = Modifier.size(20.dp))
+                    IconButton(
+                        onClick = {
+                            isPreviewMode = false
+                            contentField = NoteRichText.toggleLinePrefix(contentField, "☐ ")
+                        },
+                        modifier = Modifier.testTag("note_format_checklist")
+                    ) {
+                        Icon(
+                            Icons.Rounded.CheckBox,
+                            contentDescription = "Toggle checklist",
+                            tint = if (isChecklistActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -845,6 +911,8 @@ fun NoteEditorSheet(
                                     putExtra(RecognizerIntent.EXTRA_PROMPT, "Dictate your note...")
                                 }
                                 voiceDictationLauncher.launch(intent)
+                            }.onFailure {
+                                Toast.makeText(context, "Voice dictation is not available on this device.", Toast.LENGTH_SHORT).show()
                             }
                         }
                     ) {
@@ -861,23 +929,65 @@ fun NoteEditorSheet(
                 }
             }
 
-            if (hasUnsavedChanges) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    "Draft ready to save • ${content.split(Regex("\\s+")).count { it.isNotBlank() }} words",
+                    if (hasUnsavedChanges) "Draft • ${content.split(Regex("\\s+")).count { it.isNotBlank() }} words"
+                    else "Select text or tap B / I / H to format live",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = !isPreviewMode,
+                        onClick = { isPreviewMode = false },
+                        label = { Text("Edit") },
+                        modifier = Modifier.testTag("note_mode_edit")
+                    )
+                    FilterChip(
+                        selected = isPreviewMode,
+                        onClick = { isPreviewMode = true },
+                        label = { Text("Preview") },
+                        modifier = Modifier.testTag("note_mode_preview")
+                    )
+                }
             }
 
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                label = { Text("Write your note...") },
-                minLines = 5,
-                maxLines = 12,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().testTag("note_content_input")
-            )
+            if (isPreviewMode) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().testTag("note_preview_surface")
+                ) {
+                    val rendered = remember(content, headingColor, baseTextColor) {
+                        NoteRichText.renderMarkdown(
+                            text = content.ifBlank { "_Nothing to preview yet. Switch to Edit to start writing._" },
+                            headingColor = headingColor,
+                            baseColor = baseTextColor
+                        )
+                    }
+                    Text(
+                        text = rendered,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    value = contentField,
+                    onValueChange = { contentField = it },
+                    label = { Text("Write your note...") },
+                    minLines = 5,
+                    maxLines = 12,
+                    visualTransformation = editorVisualTransformation,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("note_content_input")
+                )
+            }
 
             OutlinedTextField(
                 value = tagsText,
@@ -891,13 +1001,36 @@ fun NoteEditorSheet(
             if (fileAttachments.isNotEmpty()) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     fileAttachments.forEach { file ->
-                        FilterChip(
-                            selected = true,
-                            onClick = { fileAttachments = fileAttachments.filterNot { it.uri == file.uri } },
-                            leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = "Remove file", modifier = Modifier.size(14.dp)) },
-                            label = { Text(file.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                            modifier = Modifier.minimumInteractiveComponentSize().clickable {
+                                runCatching {
+                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(Uri.parse(file.uri), context.contentResolver.getType(Uri.parse(file.uri)) ?: "*/*")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(viewIntent)
+                                }.onFailure {
+                                    Toast.makeText(context, "No app found to open ${file.displayName}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+                            ) {
+                                Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text(file.displayName, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IconButton(
+                                    onClick = { fileAttachments = fileAttachments.filterNot { it.uri == file.uri } }
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove ${file.displayName}", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }

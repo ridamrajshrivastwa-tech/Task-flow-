@@ -9,6 +9,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.Locale
@@ -181,9 +182,14 @@ fun AiAssistantScreen(
         engine.setPitch(1.02f)
     }
 
-    fun speakOut(rawText: String) {
-        val engine = ttsEngine ?: return
-        if (!ttsReady) return
+    fun speakOut(rawText: String, userTriggered: Boolean = false) {
+        val engine = ttsEngine
+        if (engine == null || !ttsReady) {
+            if (userTriggered) {
+                Toast.makeText(context, "Voice reply is still loading. Try again in a second.", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val spoken = rawText
             .replace(Regex("[•♪*_#]+"), " ")
             .replace(Regex("\\s+"), " ")
@@ -200,10 +206,12 @@ fun AiAssistantScreen(
 
     LaunchedEffect(latestSpokenReply, ttsReady, voiceReplyEnabled) {
         val pair = latestSpokenReply ?: return@LaunchedEffect
-        if (voiceReplyEnabled && ttsReady) {
+        if (!voiceReplyEnabled) {
+            onSpokenConsumed()
+        } else if (ttsReady) {
             speakOut(pair.second)
+            onSpokenConsumed()
         }
-        onSpokenConsumed()
     }
 
     fun buildSpeechIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -652,7 +660,7 @@ fun AiAssistantScreen(
                                     ) {
                                         Text("RR AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                         Surface(
-                                            onClick = { speakOut(msg.text) },
+                                            onClick = { speakOut(msg.text, userTriggered = true) },
                                             shape = CircleShape,
                                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                             modifier = Modifier.minimumInteractiveComponentSize()
