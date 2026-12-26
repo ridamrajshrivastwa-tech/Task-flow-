@@ -210,112 +210,14 @@ class MeditationAudioPlayer {
     private fun startSynthLoop(track: AudioTrack) {
         trackThread = thread(name = "rr-meditation-mixer", isDaemon = true) {
             val chunk = ShortArray(2048)
-            val rng = Random(42L)
-            var sampleIndex = 0L
-            var rainLp1 = 0.0
-            var rainLp2 = 0.0
-            var brownOcean = 0.0
-            var wfLp = 0.0
-            var windLp1 = 0.0
-            var windLp2 = 0.0
-            var birdStart = -10.0
-            var birdFreq = 2600.0
-            var birdChirpLen = 0.14
+            val engine = MeditationSynthEngine(seed = 42L)
+            val volumeSnapshot = HashMap<String, Float>(10)
 
             while (playing) {
-                val vRain = trackVolumes[MeditationSound.RAIN.key] ?: 0f
-                val vOcean = trackVolumes[MeditationSound.OCEAN.key] ?: 0f
-                val vForest = trackVolumes[MeditationSound.FOREST.key] ?: 0f
-                val vBirds = trackVolumes[MeditationSound.BIRDS.key] ?: 0f
-                val vWaterfall = trackVolumes[MeditationSound.WATERFALL.key] ?: 0f
-                val vWind = trackVolumes[MeditationSound.WIND.key] ?: 0f
-                val vInst = trackVolumes[MeditationSound.INSTRUMENTAL.key] ?: 0f
-                val vGuided = trackVolumes[MeditationSound.GUIDED.key] ?: 0f
-                val master = masterVolume
+                volumeSnapshot.clear()
+                volumeSnapshot.putAll(trackVolumes)
+                engine.renderChunk(chunk, volumeSnapshot, masterVolume)
 
-                var activeWeight = vRain + vOcean + vForest + vBirds + vWaterfall + vWind + vInst + vGuided
-                if (activeWeight < 1f) activeWeight = 1f
-                val gainNorm = (1.0 / kotlin.math.sqrt(activeWeight.toDouble())).coerceAtMost(1.0)
-
-                for (i in chunk.indices) {
-                    val t = sampleIndex.toDouble() / SAMPLE_RATE.toDouble()
-                    var mix = 0.0
-
-                    if (vRain > 0.005f) {
-                        val w = rng.nextDouble() * 2.0 - 1.0
-                        rainLp1 = 0.87 * rainLp1 + 0.13 * w
-                        rainLp2 = 0.94 * rainLp2 + 0.06 * rainLp1
-                        val drop = if (rng.nextInt(1700) == 0) rng.nextDouble() * 0.25 else 0.0
-                        mix += (rainLp1 * 0.42 + rainLp2 * 0.35 + drop) * 0.62 * vRain
-                    }
-
-                    if (vOcean > 0.005f) {
-                        val w = rng.nextDouble() * 2.0 - 1.0
-                        brownOcean = (brownOcean + 0.024 * w).coerceIn(-1.0, 1.0) * 0.992
-                        val waveEnv = 0.26 + 0.74 * (0.5 + 0.5 * sin(2.0 * PI * 0.105 * t))
-                        val foam = (w * 0.06) * (waveEnv * waveEnv)
-                        mix += (brownOcean * 1.45 * waveEnv + foam) * 0.78 * vOcean
-                    }
-
-                    if (vForest > 0.005f) {
-                        val w = rng.nextDouble() * 2.0 - 1.0
-                        windLp1 = 0.95 * windLp1 + 0.05 * w
-                        val rustle = 0.3 + 0.7 * (0.5 + 0.5 * sin(2.0 * PI * 0.07 * t))
-                        val canopy = sin(2.0 * PI * 196.0 * t) * 0.015 * rustle
-                        mix += (windLp1 * 0.68 * rustle + canopy) * 0.65 * vForest
-                    }
-
-                    if (vBirds > 0.005f) {
-                        if (t - birdStart > birdChirpLen + 0.35 && rng.nextInt(9500) == 0) {
-                            birdStart = t
-                            birdFreq = 2100.0 + rng.nextDouble() * 1400.0
-                            birdChirpLen = 0.10 + rng.nextDouble() * 0.12
-                        }
-                        val dt = t - birdStart
-                        if (dt in 0.0..birdChirpLen) {
-                            val env = sin(PI * (dt / birdChirpLen))
-                            val chirpF = birdFreq + sin(2.0 * PI * 28.0 * dt) * 320.0 + dt * 1800.0
-                            mix += sin(2.0 * PI * chirpF * t) * env * 0.20 * vBirds
-                        }
-                    }
-
-                    if (vWaterfall > 0.005f) {
-                        val w = rng.nextDouble() * 2.0 - 1.0
-                        wfLp = 0.76 * wfLp + 0.24 * w
-                        mix += (wfLp * 0.55 + w * 0.08) * 0.58 * vWaterfall
-                    }
-
-                    if (vWind > 0.005f) {
-                        val w = rng.nextDouble() * 2.0 - 1.0
-                        windLp2 = 0.98 * windLp2 + 0.02 * w
-                        val gust = 0.25 + 0.75 * (0.5 + 0.5 * sin(2.0 * PI * 0.13 * t))
-                        mix += (windLp2 * 1.95 * gust) * 0.72 * vWind
-                    }
-
-                    if (vInst > 0.005f) {
-                        // Gentle Cmaj7 ambient harmonic pad
-                        val swell = 0.55 + 0.45 * sin(2.0 * PI * 0.08 * t)
-                        val pad = sin(2.0 * PI * 130.81 * t) * 0.24 +
-                            sin(2.0 * PI * 164.81 * t) * 0.18 +
-                            sin(2.0 * PI * 196.00 * t) * 0.16 +
-                            sin(2.0 * PI * 246.94 * t) * 0.11 +
-                            sin(2.0 * PI * 329.63 * t) * 0.07
-                        mix += pad * swell * 0.72 * vInst
-                    }
-
-                    if (vGuided > 0.005f) {
-                        val cycle = t % 7.0
-                        val bellEnv = exp(-cycle * 0.6) * (cycle / 0.08).coerceAtMost(1.0)
-                        val drone = sin(2.0 * PI * 108.0 * t) * 0.30 +
-                            sin(2.0 * PI * 216.0 * t) * 0.14
-                        val bell = sin(2.0 * PI * 432.0 * t) * 0.24 * bellEnv
-                        mix += (drone * 0.55 + bell) * 0.68 * vGuided
-                    }
-
-                    val scaled = (mix * gainNorm * master * 32767.0).toInt().coerceIn(-32000, 32000)
-                    chunk[i] = scaled.toShort()
-                    sampleIndex++
-                }
                 if (!playing) break
                 try {
                     val written = track.write(chunk, 0, chunk.size)
@@ -337,70 +239,15 @@ class MeditationAudioPlayer {
     }
 
     companion object {
-        /** Renders a short PCM buffer for a given meditation track to verify waveform synthesis. */
-        internal fun renderSampleChunk(sound: MeditationSound, sampleCount: Int = 4096): ShortArray {
+        /** Renders a PCM buffer using the exact same [MeditationSynthEngine] used during live playback. */
+        internal fun renderSampleChunk(
+            sound: MeditationSound,
+            sampleCount: Int = 4096,
+            master: Float = 0.85f
+        ): ShortArray {
             val chunk = ShortArray(sampleCount)
-            val rng = Random(42L)
-            var rainLp1 = 0.0
-            var rainLp2 = 0.0
-            var brownOcean = 0.0
-            var wfLp = 0.0
-            var windLp1 = 0.0
-            var windLp2 = 0.0
-            var birdStart = 0.01
-            var birdFreq = 2600.0
-            val birdChirpLen = 0.14
-            for (i in chunk.indices) {
-                val t = i.toDouble() / SAMPLE_RATE.toDouble()
-                val w = rng.nextDouble() * 2.0 - 1.0
-                val mix = when (sound) {
-                    MeditationSound.RAIN -> {
-                        rainLp1 = 0.87 * rainLp1 + 0.13 * w
-                        rainLp2 = 0.94 * rainLp2 + 0.06 * rainLp1
-                        (rainLp1 * 0.42 + rainLp2 * 0.35) * 0.62
-                    }
-                    MeditationSound.OCEAN -> {
-                        brownOcean = (brownOcean + 0.024 * w).coerceIn(-1.0, 1.0) * 0.992
-                        val waveEnv = 0.26 + 0.74 * (0.5 + 0.5 * sin(2.0 * PI * 0.105 * t))
-                        (brownOcean * 1.45 * waveEnv + w * 0.06 * waveEnv * waveEnv) * 0.78
-                    }
-                    MeditationSound.FOREST -> {
-                        windLp1 = 0.95 * windLp1 + 0.05 * w
-                        val rustle = 0.3 + 0.7 * (0.5 + 0.5 * sin(2.0 * PI * 0.07 * t))
-                        (windLp1 * 0.68 * rustle + sin(2.0 * PI * 196.0 * t) * 0.015 * rustle) * 0.65
-                    }
-                    MeditationSound.BIRDS -> {
-                        val dt = t - birdStart
-                        if (dt in 0.0..birdChirpLen) {
-                            val env = sin(PI * (dt / birdChirpLen))
-                            sin(2.0 * PI * (birdFreq + sin(2.0 * PI * 28.0 * dt) * 320.0 + dt * 1800.0) * t) * env * 0.20
-                        } else 0.0
-                    }
-                    MeditationSound.WATERFALL -> {
-                        wfLp = 0.76 * wfLp + 0.24 * w
-                        (wfLp * 0.55 + w * 0.08) * 0.58
-                    }
-                    MeditationSound.WIND -> {
-                        windLp2 = 0.98 * windLp2 + 0.02 * w
-                        val gust = 0.25 + 0.75 * (0.5 + 0.5 * sin(2.0 * PI * 0.13 * t))
-                        windLp2 * 1.95 * gust * 0.72
-                    }
-                    MeditationSound.INSTRUMENTAL -> {
-                        val swell = 0.55 + 0.45 * sin(2.0 * PI * 0.08 * t)
-                        (sin(2.0 * PI * 130.81 * t) * 0.24 +
-                            sin(2.0 * PI * 164.81 * t) * 0.18 +
-                            sin(2.0 * PI * 196.00 * t) * 0.16) * swell * 0.72
-                    }
-                    MeditationSound.GUIDED -> {
-                        val cycle = t % 7.0
-                        val bellEnv = exp(-cycle * 0.6) * (cycle / 0.08).coerceAtMost(1.0)
-                        ((sin(2.0 * PI * 108.0 * t) * 0.30 + sin(2.0 * PI * 216.0 * t) * 0.14) * 0.55 +
-                            sin(2.0 * PI * 432.0 * t) * 0.24 * bellEnv) * 0.68
-                    }
-                    MeditationSound.CUSTOM -> 0.0
-                }
-                chunk[i] = (mix * 0.85 * 32767.0).toInt().coerceIn(-32000, 32000).toShort()
-            }
+            val engine = MeditationSynthEngine(seed = 42L)
+            engine.renderChunk(chunk, mapOf(sound.key to 1.0f), master)
             return chunk
         }
     }
@@ -432,5 +279,236 @@ class MeditationAudioPlayer {
         } finally {
             mediaPlayer = null
         }
+    }
+}
+
+/**
+ * Shared stateful PCM synthesizer for all 8 built-in meditation tracks.
+ * Uses phase accumulation for all frequency-modulated bird calls so pitch sweeps stay
+ * clean, harmonic, and alias-free indefinitely.
+ */
+internal class MeditationSynthEngine(seed: Long = 42L) {
+    private val rng = Random(seed)
+    private var sampleIndex = 0L
+
+    // Noise filter states
+    private var rainLp1 = 0.0
+    private var rainLp2 = 0.0
+    private var rainDropEnv = 0.0
+    private var brownOcean = 0.0
+    private var oceanFoamLp = 0.0
+    private var forestLp1 = 0.0
+    private var forestLp2 = 0.0
+    private var wfLp1 = 0.0
+    private var wfLp2 = 0.0
+    private var windLp1 = 0.0
+    private var windLp2 = 0.0
+    private var windWhistlePhase = 0.0
+
+    // Primary & distant bird song voices (phase-accumulated!)
+    private var birdPhase = 0.0
+    private var birdNextPhraseAt = 0.06 // immediate cheerful chirp on start
+    private var birdPhraseStart = -10.0
+    private var birdPattern = 0 // 0=sparrow triple chirp, 1=robin warble, 2=flute whistle
+    private var birdBaseFreq = 2900.0
+    private var birdPhraseDur = 0.72
+
+    private var distantBirdPhase = 0.0
+    private var distantNextAt = 0.65
+    private var distantStart = -10.0
+    private var distantBaseFreq = 2350.0
+    private var distantDur = 0.28
+
+    // Gentle ambient bed for Birds track so it sounds like a serene morning garden
+    private var gardenLp = 0.0
+
+    fun renderChunk(chunk: ShortArray, volumes: Map<String, Float>, master: Float) {
+        val vRain = volumes[MeditationSound.RAIN.key] ?: 0f
+        val vOcean = volumes[MeditationSound.OCEAN.key] ?: 0f
+        val vForest = volumes[MeditationSound.FOREST.key] ?: 0f
+        val vBirds = volumes[MeditationSound.BIRDS.key] ?: 0f
+        val vWaterfall = volumes[MeditationSound.WATERFALL.key] ?: 0f
+        val vWind = volumes[MeditationSound.WIND.key] ?: 0f
+        val vInst = volumes[MeditationSound.INSTRUMENTAL.key] ?: 0f
+        val vGuided = volumes[MeditationSound.GUIDED.key] ?: 0f
+
+        var activeWeight = vRain + vOcean + vForest + vBirds + vWaterfall + vWind + vInst + vGuided
+        if (activeWeight < 1f) activeWeight = 1f
+        val gainNorm = (1.0 / kotlin.math.sqrt(activeWeight.toDouble())).coerceAtMost(1.0)
+        val dtSample = 1.0 / SAMPLE_RATE.toDouble()
+
+        for (i in chunk.indices) {
+            val t = sampleIndex.toDouble() * dtSample
+            var mix = 0.0
+
+            if (vRain > 0.005f) {
+                val w = rng.nextDouble() * 2.0 - 1.0
+                rainLp1 = 0.86 * rainLp1 + 0.14 * w
+                rainLp2 = 0.94 * rainLp2 + 0.06 * rainLp1
+                if (rng.nextInt(1400) == 0) {
+                    rainDropEnv = 0.35 + rng.nextDouble() * 0.25
+                }
+                rainDropEnv *= 0.985
+                val droplet = rainDropEnv * w
+                mix += (rainLp1 * 0.48 + rainLp2 * 0.42 + droplet * 0.45) * 0.72 * vRain
+            }
+
+            if (vOcean > 0.005f) {
+                val w = rng.nextDouble() * 2.0 - 1.0
+                brownOcean = (brownOcean + 0.022 * w).coerceIn(-0.95, 0.95) * 0.985
+                oceanFoamLp = 0.80 * oceanFoamLp + 0.20 * w
+                val swell = 0.5 + 0.5 * sin(2.0 * PI * 0.13 * t)
+                val waveEnv = 0.25 + 0.75 * (swell * swell)
+                val foam = oceanFoamLp * 0.18 * (waveEnv * waveEnv)
+                mix += (brownOcean * 1.35 * waveEnv + foam) * 0.80 * vOcean
+            }
+
+            if (vForest > 0.005f) {
+                val w = rng.nextDouble() * 2.0 - 1.0
+                forestLp1 = 0.92 * forestLp1 + 0.08 * w
+                forestLp2 = 0.97 * forestLp2 + 0.03 * forestLp1
+                val breeze = 0.32 + 0.68 * (0.5 + 0.5 * sin(2.0 * PI * 0.09 * t))
+                val rustle = (forestLp1 - forestLp2) * 0.95 * breeze
+                val distantChirp = stepDistantBird(t, dtSample) * 0.28
+                mix += (forestLp2 * 0.72 + rustle * 0.68 + distantChirp) * 0.78 * vForest
+            }
+
+            if (vBirds > 0.005f) {
+                val w = rng.nextDouble() * 2.0 - 1.0
+                gardenLp = 0.96 * gardenLp + 0.04 * w
+                val primary = stepPrimaryBird(t, dtSample)
+                val secondary = if (vForest <= 0.005f) stepDistantBird(t, dtSample) * 0.42 else 0.0
+                // Keep subtle morning breeze bed so gaps between chirps still feel natural
+                mix += (primary * 0.62 + secondary + gardenLp * 0.09) * vBirds
+            }
+
+            if (vWaterfall > 0.005f) {
+                val w = rng.nextDouble() * 2.0 - 1.0
+                wfLp1 = 0.78 * wfLp1 + 0.22 * w
+                wfLp2 = 0.95 * wfLp2 + 0.05 * wfLp1
+                mix += (wfLp2 * 0.82 + wfLp1 * 0.38 + w * 0.07) * 0.68 * vWaterfall
+            }
+
+            if (vWind > 0.005f) {
+                val w = rng.nextDouble() * 2.0 - 1.0
+                windLp1 = 0.91 * windLp1 + 0.09 * w
+                windLp2 = 0.97 * windLp2 + 0.03 * windLp1
+                val gust = 0.32 + 0.68 * (0.5 + 0.5 * sin(2.0 * PI * 0.16 * t))
+                val whistleFreq = 260.0 + 170.0 * gust + 35.0 * sin(2.0 * PI * 0.37 * t)
+                windWhistlePhase += 2.0 * PI * whistleFreq * dtSample
+                if (windWhistlePhase > 2.0 * PI) windWhistlePhase -= 2.0 * PI
+                val whistle = sin(windWhistlePhase) * 0.11 * gust * gust
+                val air = (windLp1 - windLp2) * 1.15 * gust + windLp2 * 0.95
+                mix += (air + whistle) * 0.76 * vWind
+            }
+
+            if (vInst > 0.005f) {
+                // Warm Cmaj7 breathing pad with soft harmonic shimmer
+                val swell = 0.56 + 0.44 * sin(2.0 * PI * 0.10 * t)
+                val shimmer = 0.5 + 0.5 * sin(2.0 * PI * 0.21 * t)
+                val pad = sin(2.0 * PI * 130.81 * t) * 0.26 +
+                    sin(2.0 * PI * 164.81 * t) * 0.20 +
+                    sin(2.0 * PI * 196.00 * t) * 0.18 +
+                    sin(2.0 * PI * 246.94 * t) * 0.12 +
+                    sin(2.0 * PI * 329.63 * t) * (0.06 + 0.04 * shimmer)
+                mix += pad * swell * 0.76 * vInst
+            }
+
+            if (vGuided > 0.005f) {
+                // 432 Hz Tibetan singing bowl with gentle warmth + harmonic drone
+                val cycle = t % 6.5
+                val bellEnv = exp(-cycle * 0.58) * (cycle / 0.06).coerceAtMost(1.0)
+                val drone = sin(2.0 * PI * 108.0 * t) * 0.30 +
+                    sin(2.0 * PI * 216.0 * t) * 0.15
+                val bowl = (sin(2.0 * PI * 432.0 * t) * 0.30 +
+                    sin(2.0 * PI * 436.0 * t) * 0.09 +
+                    sin(2.0 * PI * 864.0 * t) * 0.08) * bellEnv
+                mix += (drone * 0.56 + bowl) * 0.74 * vGuided
+            }
+
+            val scaled = (mix * gainNorm * master * 32767.0).toInt().coerceIn(-32000, 32000)
+            chunk[i] = scaled.toShort()
+            sampleIndex++
+        }
+    }
+
+    private fun stepPrimaryBird(t: Double, dtSample: Double): Double {
+        if (t >= birdNextPhraseAt) {
+            birdPhraseStart = t
+            birdPattern = rng.nextInt(3)
+            birdBaseFreq = when (birdPattern) {
+                0 -> 2750.0 + rng.nextDouble() * 550.0 // Sparrow triple-chirp
+                1 -> 2250.0 + rng.nextDouble() * 450.0 // Robin melodic warble
+                else -> 2500.0 + rng.nextDouble() * 450.0 // Morning flute tweet
+            }
+            birdPhraseDur = when (birdPattern) {
+                0 -> 0.72
+                1 -> 0.58
+                else -> 0.42
+            }
+            birdNextPhraseAt = t + birdPhraseDur + 0.50 + rng.nextDouble() * 0.75
+        }
+
+        val dt = t - birdPhraseStart
+        if (dt < 0.0 || dt > birdPhraseDur) return 0.0
+
+        val instFreq: Double
+        val env: Double
+        when (birdPattern) {
+            0 -> {
+                // Sparrow: 3 crisp downward-sweeping chirps with tiny breath pauses
+                val slotDur = 0.24
+                val slot = (dt / slotDur).toInt().coerceIn(0, 2)
+                val local = dt - slot * slotDur
+                val noteLen = 0.14
+                if (local > noteLen) return 0.0
+                val p = local / noteLen
+                val pitchLift = when (slot) {
+                    1 -> 260.0
+                    2 -> 120.0
+                    else -> 0.0
+                }
+                instFreq = (birdBaseFreq + pitchLift + 950.0 * (1.0 - p)) + sin(2.0 * PI * 32.0 * local) * 90.0
+                env = sin(PI * p) * (1.0 - 0.12 * p)
+            }
+            1 -> {
+                // Robin: flowing melodic warble rising then settling
+                val p = dt / birdPhraseDur
+                val contour = sin(PI * p) * 650.0 + sin(2.0 * PI * 3.5 * p) * 340.0
+                val vibrato = sin(2.0 * PI * 15.0 * dt) * 140.0
+                instFreq = birdBaseFreq + contour + vibrato
+                val attack = (dt / 0.04).coerceAtMost(1.0)
+                val release = ((birdPhraseDur - dt) / 0.08).coerceAtMost(1.0)
+                env = attack * release
+            }
+            else -> {
+                // Morning flute tweet: smooth upward arc with gentle peak shimmer
+                val p = dt / birdPhraseDur
+                instFreq = birdBaseFreq + 720.0 * sin(PI * p) + sin(2.0 * PI * 11.0 * dt) * 65.0
+                env = sin(PI * p)
+            }
+        }
+
+        val safeFreq = instFreq.coerceIn(1200.0, 6200.0)
+        birdPhase += 2.0 * PI * safeFreq * dtSample
+        if (birdPhase > 2.0 * PI) birdPhase -= 2.0 * PI
+        return (sin(birdPhase) * 0.84 + sin(birdPhase * 2.0) * 0.16) * env
+    }
+
+    private fun stepDistantBird(t: Double, dtSample: Double): Double {
+        if (t >= distantNextAt) {
+            distantStart = t
+            distantBaseFreq = 2050.0 + rng.nextDouble() * 850.0
+            distantDur = 0.22 + rng.nextDouble() * 0.14
+            distantNextAt = t + distantDur + 1.15 + rng.nextDouble() * 1.45
+        }
+        val dt = t - distantStart
+        if (dt < 0.0 || dt > distantDur) return 0.0
+        val p = dt / distantDur
+        val instFreq = (distantBaseFreq + 520.0 * (1.0 - p) + sin(2.0 * PI * 18.0 * dt) * 110.0)
+            .coerceIn(1200.0, 5600.0)
+        distantBirdPhase += 2.0 * PI * instFreq * dtSample
+        if (distantBirdPhase > 2.0 * PI) distantBirdPhase -= 2.0 * PI
+        return sin(distantBirdPhase) * sin(PI * p)
     }
 }

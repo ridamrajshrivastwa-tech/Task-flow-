@@ -71,10 +71,7 @@ class AiAssistantViewModel(
     ) {
         val raw = text.trim()
         if (raw.isEmpty()) return
-        val stripped = if (heyReminderEnabled) {
-            raw.replace(Regex("^(hey|hi|ok|okay)\\s+reminder[,\\s]*", RegexOption.IGNORE_CASE), "").trim()
-        } else raw
-        val trimmed = stripped.ifBlank { raw }
+        val trimmed = stripWakePhrase(raw, heyReminderEnabled)
 
         viewModelScope.launch {
             mainViewModel.repository.saveAiMessage(isUser = true, text = raw)
@@ -159,112 +156,6 @@ class AiAssistantViewModel(
         }
     }
 
-    private fun parseOfflineCommand(input: String, todayKey: String): AiParsedCommand {
-        val lower = input.lowercase()
-        val timeRegex = Regex("\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b", RegexOption.IGNORE_CASE)
-        val tm = timeRegex.find(lower)
-        var hour = 9
-        var minute = 0
-        if (tm != null) {
-            var h = tm.groupValues[1].toIntOrNull() ?: 9
-            val m = tm.groupValues[2].toIntOrNull() ?: 0
-            val mer = tm.groupValues[3].lowercase()
-            if (mer == "pm" && h in 1..11) h += 12
-            if (mer == "am" && h == 12) h = 0
-            if (h in 0..23 && m in 0..59) {
-                hour = h; minute = m
-            }
-        }
-        val dateKey = if ("tomorrow" in lower) {
-            TimeUtils.formatDateKey(System.currentTimeMillis() + 24 * 60 * 60_000L)
-        } else todayKey
-
-        val recurrence = when {
-            "daily" in lower || "every day" in lower -> "DAILY"
-            "weekly" in lower || "every week" in lower -> "WEEKLY"
-            "monthly" in lower || "every month" in lower -> "MONTHLY"
-            else -> "NONE"
-        }
-
-        fun base(
-            actionType: String,
-            title: String = input.take(40),
-            desc: String = "",
-            duration: Int = 20,
-            target: String = "",
-            confirm: Boolean = false,
-            reply: String = "Done!"
-        ) = AiParsedCommand(
-            actionType = actionType,
-            title = title.trim().ifBlank { "Item" },
-            description = desc,
-            dateKey = dateKey,
-            hour = hour,
-            minute = minute,
-            durationMinutes = duration,
-            priority = if ("urgent" in lower || "important" in lower || "high" in lower) "HIGH" else "MEDIUM",
-            recurrence = recurrence,
-            category = when {
-                "study" in lower || "exam" in lower -> "Study"
-                "work" in lower || "meeting" in lower -> "Work"
-                "shop" in lower || "buy" in lower || "grocery" in lower -> "Shopping"
-                "health" in lower || "gym" in lower || "water" in lower || "medicine" in lower -> "Health"
-                else -> "Personal"
-            },
-            targetQuery = target,
-            requiresConfirmation = confirm,
-            replyText = reply
-        )
-
-        return when {
-            "meditat" in lower || "breath" in lower || "relax" in lower || "calm" in lower ->
-                base("START_MEDITATION", "Meditation", reply = "Opening Meditation Sanctuary for you.")
-            "weather" in lower || "forecast" in lower || "temperature" in lower || "rain" in lower ->
-                base("SHOW_WEATHER", "Weather", reply = "Opening live Weather forecast.")
-            "habit" in lower || "streak" in lower ->
-                base("SHOW_HABITS", "Habits", reply = "Opening your Habit Tracker.")
-            "pause timer" in lower || "stop timer" in lower ->
-                base("PAUSE_TIMER", reply = "Pausing your timer.")
-            "reset timer" in lower ->
-                base("RESET_TIMER", reply = "Resetting your timer.")
-            "timer" in lower -> {
-                val mins = Regex("(\\d+)\\s*(min|minute|m\\b)", RegexOption.IGNORE_CASE)
-                    .find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 20
-                base("START_TIMER", "Timer", duration = mins.coerceIn(1, 240), reply = "Starting a $mins-minute timer.")
-            }
-            ("show" in lower || "list" in lower || "my" in lower) && "alarm" in lower ->
-                base("SHOW_ALARMS", reply = "Here are your alarms.")
-            ("show" in lower || "list" in lower || "my" in lower) && "reminder" in lower ->
-                base("SHOW_REMINDERS", reply = "Here are your upcoming reminders.")
-            ("show" in lower || "list" in lower || "my" in lower) && "task" in lower ->
-                base("SHOW_TASKS", reply = "Here are your pending tasks.")
-            "schedule" in lower || "today" in lower && ("plan" in lower || "agenda" in lower || "event" in lower) ->
-                base("SHOW_SCHEDULE", reply = "Here is your schedule.")
-            "read" in lower && "note" in lower ->
-                base("READ_NOTE", target = lower.substringAfter("note", "").trim(), reply = "Reading your note.")
-            "alarm" in lower || "wake me" in lower -> {
-                val label = input.replace(Regex("(set|an|create|alarm|for|at|wake me up|\\d{1,2}(:\\d{2})?\\s*(am|pm)?)", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Alarm" }
-                base("CREATE_ALARM", title = label, reply = "Alarm set for ${TimeUtils.formatTime12h(hour, minute)} ($label).")
-            }
-            "remind" in lower -> {
-                val title = input.replace(Regex("(remind me to|remind me|tomorrow|today|daily|weekly|monthly|at\\s+\\d{1,2}(:\\d{2})?\\s*(am|pm)?)", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Reminder" }
-                base("CREATE_REMINDER", title = title, reply = "Reminder created: $title at ${TimeUtils.formatTime12h(hour, minute)}.")
-            }
-            "task" in lower || "to-do" in lower || "todo" in lower -> {
-                val title = input.replace(Regex("(create|add|new|a|task|todo|to-do)", RegexOption.IGNORE_CASE), "").trim().ifBlank { "New Task" }
-                base("CREATE_TASK", title = title, reply = "Added task: $title.")
-            }
-            "note" in lower -> {
-                val body = input.replace(Regex("(take|write|create|add|a|note|about|:)", RegexOption.IGNORE_CASE), "").trim().ifBlank { input }
-                base("CREATE_NOTE", title = body.take(36), desc = body, reply = "Saved note: ${body.take(36)}.")
-            }
-            else -> base(
-                "ANSWER",
-                reply = "RR AI (Offline Mode) can help right now! Try: \"Remind me to study at 5 PM\", \"Set alarm for 6 AM\", \"Start a 15-minute timer\", \"Add task buy groceries\", \"Start meditation\", or \"Check weather\"."
-            )
-        }
-    }
-
     private suspend fun reply(text: String, actionSummary: String = "", speakText: String = text) {
         mainViewModel.repository.saveAiMessage(isUser = false, text = text, actionSummary = actionSummary)
         emitSpoken(speakText)
@@ -313,7 +204,8 @@ class AiAssistantViewModel(
                     AlarmEntity(
                         label = cmd.title.ifBlank { "Alarm" },
                         hour = cmd.hour,
-                        minute = cmd.minute
+                        minute = cmd.minute,
+                        soundKey = "alarm"
                     )
                 )
                 reply(cmd.replyText, "Alarm set: ${TimeUtils.formatTime12h(cmd.hour, cmd.minute)}")
@@ -568,5 +460,223 @@ class AiAssistantViewModel(
 
     fun dismissError() {
         _uiState.value = AiUiState.Idle
+    }
+
+    companion object {
+        internal fun stripWakePhrase(raw: String, heyReminderEnabled: Boolean = true): String {
+            val trimmed = raw.trim()
+            if (!heyReminderEnabled) return trimmed
+            val stripped = trimmed
+                .replace(Regex("^(hey|hi|ok|okay|hello|सुनो|हे)\\s+(rr\\s+)?reminder[,\\s]*", RegexOption.IGNORE_CASE), "")
+                .trim()
+            return stripped.ifBlank { trimmed }
+        }
+
+        internal fun parseOfflineCommand(
+            input: String,
+            todayKey: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): AiParsedCommand {
+            val lower = input.lowercase().trim()
+
+            // Relative offset parser: "in 15 minutes", "in 2 hours", "10 min baad"
+            val relRegex = Regex(
+                "(?:in\\s+)?(\\d{1,3})\\s*(min|mins|minute|minutes|hr|hrs|hour|hours|ghante|ghanta)\\b(?:\\s*(baad|later))?",
+                RegexOption.IGNORE_CASE
+            )
+            val isRelative = Regex("\\bin\\s+\\d{1,3}\\s*(min|mins|minute|minutes|hr|hrs|hour|hours)\\b|\\d{1,3}\\s*(min|mins|minute|minutes|ghante|ghanta)\\s*baad", RegexOption.IGNORE_CASE)
+                .containsMatchIn(lower)
+            val relMatch = if (isRelative) relRegex.find(lower) else null
+
+            var dateKey = if ("tomorrow" in lower || Regex("\\bkal\\b").containsMatchIn(lower)) {
+                TimeUtils.formatDateKey(nowMillis + 24 * 60 * 60_000L)
+            } else {
+                todayKey
+            }
+
+            var hour = 9
+            var minute = 0
+            var parsedExplicitTime = false
+
+            if (relMatch != null) {
+                val amount = relMatch.groupValues[1].toIntOrNull() ?: 10
+                val unit = relMatch.groupValues[2].lowercase()
+                val deltaMillis = if (unit.startsWith("h") || unit.startsWith("g")) {
+                    amount * 60L * 60_000L
+                } else {
+                    amount * 60_000L
+                }
+                val targetCal = java.util.Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply {
+                    timeInMillis = nowMillis + deltaMillis
+                }
+                hour = targetCal.get(java.util.Calendar.HOUR_OF_DAY)
+                minute = targetCal.get(java.util.Calendar.MINUTE)
+                dateKey = TimeUtils.formatDateKey(targetCal.timeInMillis)
+                parsedExplicitTime = true
+            } else {
+                val timeRegex = Regex("\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|baje)?\\b", RegexOption.IGNORE_CASE)
+                val tm = timeRegex.find(lower)
+                if (tm != null) {
+                    var h = tm.groupValues[1].toIntOrNull() ?: 9
+                    val m = tm.groupValues[2].toIntOrNull() ?: 0
+                    val mer = tm.groupValues[3].lowercase()
+                    val isEveningHint = "evening" in lower || "night" in lower || "afternoon" in lower ||
+                        "shaam" in lower || "sham" in lower || "raat" in lower || "dopahar" in lower
+                    val isMorningHint = "morning" in lower || "subah" in lower || "savere" in lower
+                    if (mer == "pm" && h in 1..11) h += 12
+                    else if (mer == "am" && h == 12) h = 0
+                    else if (mer != "am" && isEveningHint && h in 1..11) h += 12
+                    else if (mer != "pm" && isMorningHint && h == 12) h = 0
+                    if (h in 0..23 && m in 0..59) {
+                        hour = h
+                        minute = m
+                        parsedExplicitTime = true
+                    }
+                } else if ("evening" in lower || "shaam" in lower || "sham" in lower) {
+                    hour = 18; minute = 0
+                } else if ("night" in lower || "raat" in lower) {
+                    hour = 21; minute = 0
+                } else if ("afternoon" in lower || "dopahar" in lower) {
+                    hour = 14; minute = 0
+                } else if ("morning" in lower || "subah" in lower) {
+                    hour = 7; minute = 0
+                }
+            }
+
+            val recurrence = when {
+                "daily" in lower || "every day" in lower || "roz" in lower || "roj" in lower -> "DAILY"
+                "weekly" in lower || "every week" in lower -> "WEEKLY"
+                "monthly" in lower || "every month" in lower -> "MONTHLY"
+                else -> "NONE"
+            }
+
+            fun base(
+                actionType: String,
+                title: String = input.take(48),
+                desc: String = "",
+                duration: Int = 20,
+                target: String = "",
+                confirm: Boolean = false,
+                reply: String = "Done!"
+            ) = AiParsedCommand(
+                actionType = actionType,
+                title = title.trim().ifBlank { "Item" },
+                description = desc,
+                dateKey = dateKey,
+                hour = hour,
+                minute = minute,
+                durationMinutes = duration,
+                priority = if ("urgent" in lower || "important" in lower || "high" in lower || "zaroori" in lower) "HIGH" else "MEDIUM",
+                recurrence = recurrence,
+                category = when {
+                    "study" in lower || "exam" in lower || "padh" in lower -> "Study"
+                    "work" in lower || "meeting" in lower || "office" in lower -> "Work"
+                    "shop" in lower || "buy" in lower || "grocery" in lower || "milk" in lower -> "Shopping"
+                    "health" in lower || "gym" in lower || "water" in lower || "medicine" in lower || "paani" in lower || "dawa" in lower -> "Health"
+                    else -> "Personal"
+                },
+                targetQuery = target,
+                requiresConfirmation = confirm,
+                replyText = reply
+            )
+
+            val isQuestionOrList = lower.startsWith("show ") || lower.startsWith("list ") ||
+                lower.startsWith("what ") || lower.startsWith("read ") || lower.startsWith("search ") ||
+                lower.startsWith("find ") || "my " in lower
+            val isCancelOrDelete = "cancel" in lower || "delete" in lower || "remove" in lower ||
+                "turn off" in lower || "hatado" in lower || "hata do" in lower || "band kar" in lower
+            val isComplete = "complete" in lower || "finish" in lower || "mark done" in lower ||
+                "done with" in lower || "ho gaya" in lower
+
+            val cleanTimeTokens = Regex(
+                "\\b(at|for|on|in|tomorrow|today|kal|aaj|subah|shaam|sham|raat|dopahar|morning|afternoon|evening|night|daily|weekly|monthly|every day|baad|later|please|plz|set|create|add|new|a|an|the|my|to|laga\\s*do|laga\\s*de|lagao|yaad\\s*dila\\s*do|yaad\\s*dila\\s*de|yaad\\s*dilao|remind\\s*me|alarm|wake\\s*me\\s*up|task|todo|to-do|reminder|cancel|delete|remove|turn\\s*off|complete|finish|mark\\s*done|done\\s*with|event|schedule|baje)\\b|\\d{1,2}(:\\d{2})?\\s*(am|pm|min|mins|minute|minutes|hr|hrs|hour|hours)?",
+                RegexOption.IGNORE_CASE
+            )
+
+            fun extractSubject(fallback: String): String =
+                input.replace(cleanTimeTokens, " ").replace(Regex("\\s+"), " ").trim(' ', ',', '.', ':', '-').ifBlank { fallback }
+
+            return when {
+                "meditat" in lower || "breath" in lower || "relax" in lower || "calm" in lower || "dhyan" in lower ->
+                    base("START_MEDITATION", "Meditation", reply = "Opening Meditation Sanctuary for you.")
+                "weather" in lower || "forecast" in lower || "temperature" in lower || "mausam" in lower || "barish" in lower ->
+                    base("SHOW_WEATHER", "Weather", reply = "Opening live Weather forecast.")
+                "habit" in lower || "streak" in lower ->
+                    base("SHOW_HABITS", "Habits", reply = "Opening your Habit Tracker.")
+                "pause timer" in lower || "stop timer" in lower ->
+                    base("PAUSE_TIMER", reply = "Pausing your timer.")
+                "reset timer" in lower ->
+                    base("RESET_TIMER", reply = "Resetting your timer.")
+                "timer" in lower || "countdown" in lower || "focus" in lower || "pomodoro" in lower -> {
+                    val mins = Regex("(\\d+)\\s*(min|mins|minute|minutes|m\\b)", RegexOption.IGNORE_CASE)
+                        .find(lower)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: if ("focus" in lower || "pomodoro" in lower) 25 else 20
+                    val label = if ("focus" in lower || "pomodoro" in lower) "Focus Session" else "Timer"
+                    base("START_TIMER", label, duration = mins.coerceIn(1, 240), reply = "Starting a $mins-minute $label.")
+                }
+                isCancelOrDelete && "alarm" in lower -> {
+                    val q = if (parsedExplicitTime) TimeUtils.formatTime12h(hour, minute) else extractSubject("")
+                    base("CANCEL_ALARM", title = q, target = q, confirm = true, reply = "Confirm deleting alarm $q.")
+                }
+                isCancelOrDelete && "reminder" in lower -> {
+                    val q = extractSubject("")
+                    base("DELETE_REMINDER", title = q, target = q, confirm = true, reply = "Confirm deleting reminder $q.")
+                }
+                isCancelOrDelete && ("task" in lower || "todo" in lower || "to-do" in lower) -> {
+                    val q = extractSubject("")
+                    base("DELETE_TASK", title = q, target = q, confirm = true, reply = "Confirm deleting task $q.")
+                }
+                isComplete && "reminder" in lower -> {
+                    val q = extractSubject("")
+                    base("COMPLETE_REMINDER", title = q, target = q, reply = "Completing reminder $q.")
+                }
+                isComplete && ("task" in lower || "todo" in lower || "to-do" in lower || lower.startsWith("complete ") || lower.startsWith("finish ")) -> {
+                    val q = extractSubject("")
+                    base("COMPLETE_TASK", title = q, target = q, reply = "Completing task $q.")
+                }
+                ("show" in lower || "list" in lower || "what" in lower) && "alarm" in lower ->
+                    base("SHOW_ALARMS", reply = "Here are your alarms.")
+                ("show" in lower || "list" in lower || "what" in lower) && "reminder" in lower ->
+                    base("SHOW_REMINDERS", reply = "Here are your upcoming reminders.")
+                ("show" in lower || "list" in lower || "what" in lower) && "task" in lower ->
+                    base("SHOW_TASKS", reply = "Here are your pending tasks.")
+                ("read" in lower) && "note" in lower -> {
+                    val q = input.replace(Regex("(read|my|the|note|about|aloud)", RegexOption.IGNORE_CASE), "").trim()
+                    base("READ_NOTE", target = q, reply = "Reading your note.")
+                }
+                ("show" in lower || "list" in lower || "search" in lower || "find" in lower) && "note" in lower -> {
+                    val q = input.replace(Regex("(show|list|search|find|my|all|notes|note|for|about)", RegexOption.IGNORE_CASE), "").trim()
+                    base("SEARCH_NOTES", target = q, reply = "Searching your notes.")
+                }
+                ("what" in lower || "show" in lower) && ("schedule" in lower || "plan" in lower || "agenda" in lower || ("today" in lower && "event" in lower)) ->
+                    base("SHOW_SCHEDULE", reply = "Here is your schedule.")
+                "alarm" in lower || "wake me" in lower || "utha" in lower -> {
+                    val label = extractSubject("Alarm")
+                    base("CREATE_ALARM", title = label, reply = "Alarm set for ${TimeUtils.formatTime12h(hour, minute)} ($label).")
+                }
+                "event" in lower || "meeting" in lower || "calendar" in lower -> {
+                    val title = extractSubject("Event")
+                    base("CREATE_EVENT", title = title, reply = "Scheduled $title at ${TimeUtils.formatTime12h(hour, minute)}.")
+                }
+                "remind" in lower || "yaad" in lower -> {
+                    val title = extractSubject("Reminder")
+                    base("CREATE_REMINDER", title = title, reply = "Reminder created: $title at ${TimeUtils.formatTime12h(hour, minute)}.")
+                }
+                "task" in lower || "to-do" in lower || "todo" in lower -> {
+                    val title = extractSubject("New Task")
+                    base("CREATE_TASK", title = title, reply = "Added task: $title.")
+                }
+                "note" in lower -> {
+                    val body = input.replace(Regex("(take|write|create|add|save|a|note|about|:)", RegexOption.IGNORE_CASE), "").trim().ifBlank { input }
+                    base("CREATE_NOTE", title = body.take(36), desc = body, reply = "Saved note: ${body.take(36)}.")
+                }
+                isQuestionOrList && "schedule" in lower ->
+                    base("SHOW_SCHEDULE", reply = "Here is your schedule.")
+                else -> base(
+                    "ANSWER",
+                    reply = "Try saying: \"Remind me in 15 minutes to drink water\", \"Set alarm for 6:30 AM\", \"Subah 6 baje alarm laga do\", \"Start a 10 minute timer\", \"Add task buy groceries\", \"Show my notes\", \"Start meditation\", or \"Check weather\"."
+                )
+            }
+        }
     }
 }

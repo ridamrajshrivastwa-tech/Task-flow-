@@ -176,64 +176,110 @@ object CustomRingtoneHelper {
     }
 
     /**
-     * Generates a clean, distinct PCM melody for built-in RR REMINDER tones so every
-     * alarm, reminder, and timer sounds crisp even if the device has no system ringtone.
+     * Generates a clean, distinct PCM waveform for built-in RR REMINDER sounds.
+     * When [isAlarm] is true, even legacy "default" keys play a full multi-second
+     * alarm ringtone melody instead of a short notification ping.
      */
     internal fun synthesizeAlertPcm(
         soundKey: String,
-        durationSeconds: Double = 2.0,
-        sampleRate: Int = ALERT_SAMPLE_RATE
+        durationSeconds: Double = if (soundKey.lowercase() in setOf("alarm", "bell", "ring", "gentle_dawn")) 3.6 else 1.8,
+        sampleRate: Int = ALERT_SAMPLE_RATE,
+        isAlarm: Boolean = false
     ): ShortArray {
         val count = (durationSeconds * sampleRate).toInt().coerceAtLeast(1)
         val out = ShortArray(count)
-        val key = soundKey.lowercase()
+        val rawKey = soundKey.lowercase()
+        val key = if (isAlarm && (rawKey == "default" || rawKey.isBlank())) "alarm" else rawKey
         for (i in 0 until count) {
             val t = i.toDouble() / sampleRate.toDouble()
             val sample = when (key) {
                 "gentle_dawn" -> {
-                    // Warm ascending sunrise arpeggio (C5 -> E5 -> G5 -> B5)
-                    val notes = doubleArrayOf(523.25, 659.25, 783.99, 987.77)
-                    val slot = (t / 0.5).toInt().coerceIn(0, notes.lastIndex)
-                    val localT = t % 0.5
-                    val env = (localT / 0.04).coerceAtMost(1.0) * exp(-localT * 3.8)
-                    val freq = notes[slot]
-                    (sin(2.0 * PI * freq * t) * 0.65 + sin(2.0 * PI * freq * 2.0 * t) * 0.18) * env
+                    // Lush 8-note sunrise melody ringtone with warm bass foundation
+                    val melody = doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 783.99, 659.25, 587.33, 783.99)
+                    val noteDur = 0.45
+                    val slot = (t / noteDur).toInt().coerceIn(0, melody.lastIndex)
+                    val localT = t % noteDur
+                    val env = (localT / 0.025).coerceAtMost(1.0) * exp(-localT * 3.0)
+                    val freq = melody[slot]
+                    val bassFreq = if (slot < 4) 261.63 else 196.00
+                    val bassEnv = (localT / 0.04).coerceAtMost(1.0) * exp(-localT * 1.8)
+                    val lead = sin(2.0 * PI * freq * t) * 0.56 +
+                        sin(2.0 * PI * freq * 2.0 * t) * 0.22 +
+                        sin(2.0 * PI * freq * 3.0 * t) * 0.06
+                    val bass = sin(2.0 * PI * bassFreq * t) * 0.24 * bassEnv
+                    (lead * env + bass).coerceIn(-1.0, 1.0)
                 }
                 "chime" -> {
-                    // Soft crystal chime pair
-                    val localT = t % 1.0
-                    val freq = if (t < 1.0) 880.0 else 1174.66
-                    val env = (localT / 0.02).coerceAtMost(1.0) * exp(-localT * 4.5)
-                    (sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * freq * 2.0 * t) * 0.15) * env
+                    // Musical 4-note cascading morning chime chord (E5 - G#5 - B5 - E6)
+                    val notes = doubleArrayOf(659.25, 830.61, 987.77, 1318.51)
+                    var sum = 0.0
+                    for (n in notes.indices) {
+                        val start = n * 0.22
+                        val dt = t - start
+                        if (dt >= 0.0) {
+                            val env = (dt / 0.015).coerceAtMost(1.0) * exp(-dt * 2.2)
+                            sum += (sin(2.0 * PI * notes[n] * dt) * 0.34 +
+                                sin(2.0 * PI * notes[n] * 2.0 * dt) * 0.08) * env
+                        }
+                    }
+                    sum.coerceIn(-1.0, 1.0)
                 }
-                "bell", "alarm" -> {
-                    // Clear rhythmic alarm bell bursts
-                    val cycle = t % 0.5
-                    val active = cycle < 0.28
-                    if (!active) 0.0 else {
-                        val mod = 0.7 + 0.3 * sin(2.0 * PI * 18.0 * t)
-                        val env = (cycle / 0.015).coerceAtMost(1.0) * ((0.28 - cycle) / 0.04).coerceAtMost(1.0)
-                        (sin(2.0 * PI * 987.77 * t) * 0.55 + sin(2.0 * PI * 1318.51 * t) * 0.30) * mod * env
+                "bell" -> {
+                    // Realistic twin-bell mechanical alarm clock ringing in rapid hammer bursts
+                    val ringCycle = t % 1.8
+                    val ringing = ringCycle < 1.15
+                    if (!ringing) 0.0 else {
+                        val hammer = 0.45 + 0.55 * kotlin.math.abs(sin(2.0 * PI * 19.0 * t))
+                        val fadeIn = (ringCycle / 0.03).coerceAtMost(1.0)
+                        val fadeOut = ((1.15 - ringCycle) / 0.08).coerceAtMost(1.0)
+                        val metallic = sin(2.0 * PI * 1180.0 * t) * 0.38 +
+                            sin(2.0 * PI * 1685.0 * t) * 0.30 +
+                            sin(2.0 * PI * 2440.0 * t) * 0.16 +
+                            sin(2.0 * PI * 3180.0 * t) * 0.08
+                        metallic * hammer * fadeIn * fadeOut
                     }
                 }
                 "ring" -> {
-                    // Classic dual-tone telephone ring pattern
-                    val cycle = t % 1.0
-                    val active = cycle < 0.35 || (cycle in 0.45..0.80)
+                    // Classic dual-tone telephone ringtone with 20 Hz trilling cadence
+                    val cycle = t % 3.0
+                    val active = cycle < 0.85 || (cycle in 1.15..2.00)
                     if (!active) 0.0 else {
-                        (sin(2.0 * PI * 440.0 * t) * 0.45 + sin(2.0 * PI * 480.0 * t) * 0.45) * 0.85
+                        val trill = 0.65 + 0.35 * sin(2.0 * PI * 20.0 * t)
+                        val carrier = sin(2.0 * PI * 440.0 * t) * 0.48 +
+                            sin(2.0 * PI * 480.0 * t) * 0.44 +
+                            sin(2.0 * PI * 920.0 * t) * 0.08
+                        carrier * trill * 0.92
+                    }
+                }
+                "alarm" -> {
+                    // Classic rhythmic wake-up alarm ringtone (4 crisp melodic pulses + chime lift)
+                    val phrase = t % 1.2
+                    val pulse = phrase % 0.22
+                    val inBurst = phrase < 0.88 && pulse < 0.14
+                    if (!inBurst) 0.0 else {
+                        val pulseIdx = (phrase / 0.22).toInt()
+                        val baseFreq = when (pulseIdx) {
+                            0, 1 -> 880.0
+                            2 -> 1046.50
+                            else -> 1174.66
+                        }
+                        val env = (pulse / 0.01).coerceAtMost(1.0) * ((0.14 - pulse) / 0.025).coerceAtMost(1.0)
+                        val tone = sin(2.0 * PI * baseFreq * t) * 0.56 +
+                            sin(2.0 * PI * baseFreq * 2.0 * t) * 0.24 +
+                            sin(2.0 * PI * (baseFreq * 0.5) * t) * 0.16
+                        tone * env
                     }
                 }
                 else -> {
-                    // Crisp default two-note notification ping (E5 -> A5)
+                    // Crisp two-note notification ping (E5 -> A5)
                     val localT = t % 1.0
-                    val freq = if (localT < 0.22) 659.25 else 880.0
-                    val noteT = if (localT < 0.22) localT else localT - 0.22
+                    val freq = if (localT < 0.20) 659.25 else 880.0
+                    val noteT = if (localT < 0.20) localT else localT - 0.20
                     val env = (noteT / 0.015).coerceAtMost(1.0) * exp(-noteT * 5.2)
-                    (sin(2.0 * PI * freq * t) * 0.75 + sin(2.0 * PI * freq * 1.5 * t) * 0.12) * env
+                    (sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * freq * 1.5 * t) * 0.12) * env
                 }
             }
-            out[i] = (sample * 24000.0).toInt().coerceIn(-32000, 32000).toShort()
+            out[i] = (sample * 27500.0).toInt().coerceIn(-32000, 32000).toShort()
         }
         return out
     }
@@ -269,7 +315,7 @@ object CustomRingtoneHelper {
                         throw IllegalStateException("Empty custom audio source")
                     }
                     isLooping = loop
-                    val startVol = if (rampVolume) 0.12f else 1.0f
+                    val startVol = if (rampVolume) 0.15f else 1.0f
                     setVolume(startVol, startVol)
                     setOnCompletionListener { player ->
                         if (!loop) {
@@ -280,7 +326,7 @@ object CustomRingtoneHelper {
                     setOnErrorListener { player, _, _ ->
                         try { player.release() } catch (_: Exception) {}
                         if (activeMediaPlayer === player) activeMediaPlayer = null
-                        playSynthesizedTone(soundKey = "bell", attrs = attrs, loop = loop, rampVolume = rampVolume)
+                        playSynthesizedTone(soundKey = "alarm", isAlarm = true, attrs = attrs, loop = loop, rampVolume = rampVolume)
                         true
                     }
                     prepare()
@@ -290,12 +336,12 @@ object CustomRingtoneHelper {
                 if (rampVolume) startVolumeRamp(mp)
                 return
             } catch (e: Exception) {
-                Log.w(TAG, "Custom audio failed, falling back to built-in synthesized tone: ${e.message}")
+                Log.w(TAG, "Custom audio failed, falling back to built-in ringtone: ${e.message}")
             }
         }
 
-        // For built-in keys, play synthesized melody directly so audio works reliably on every device
-        if (playSynthesizedTone(soundKey = soundKey, attrs = attrs, loop = loop, rampVolume = rampVolume)) {
+        // Play rich synthesized ringtone directly on the Alarm/Notification stream so it sounds unmistakably like a ringtone
+        if (playSynthesizedTone(soundKey = soundKey, isAlarm = isAlarm, attrs = attrs, loop = loop, rampVolume = rampVolume)) {
             return
         }
 
@@ -305,11 +351,16 @@ object CustomRingtoneHelper {
 
     private fun playSynthesizedTone(
         soundKey: String,
+        isAlarm: Boolean,
         attrs: AudioAttributes,
         loop: Boolean,
         rampVolume: Boolean
     ): Boolean {
-        val pcm = synthesizeAlertPcm(soundKey, durationSeconds = if (loop) 2.0 else 1.8)
+        val duration = when {
+            isAlarm || soundKey.lowercase() in setOf("alarm", "bell", "ring", "gentle_dawn") -> 3.6
+            else -> 1.6
+        }
+        val pcm = synthesizeAlertPcm(soundKey, durationSeconds = duration, isAlarm = isAlarm)
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(ALERT_SAMPLE_RATE)
@@ -320,7 +371,7 @@ object CustomRingtoneHelper {
             ALERT_SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(4096)
+        ).coerceAtLeast(8192)
 
         val track = try {
             AudioTrack.Builder()

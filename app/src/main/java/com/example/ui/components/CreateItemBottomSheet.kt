@@ -937,11 +937,11 @@ fun AlarmEditorSheet(
                 title = "Alarm Sound / Custom Audio File",
                 selectedSoundKey = soundKey,
                 builtIns = listOf(
-                    "alarm" to "Classic",
+                    "alarm" to "Classic Alarm",
                     "gentle_dawn" to "Gentle Dawn",
-                    "bell" to "Bell",
-                    "ring" to "Ring",
-                    "default" to "Chime"
+                    "bell" to "Twin Bell",
+                    "ring" to "Classic Ring",
+                    "chime" to "Morning Chime"
                 ),
                 isAlarm = true,
                 onSelectSound = { soundKey = it }

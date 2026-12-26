@@ -152,6 +152,14 @@ fun AiAssistantScreen(
         var instance: TextToSpeech? = null
         instance = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
+                try {
+                    instance?.setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                } catch (_: Exception) {}
                 ttsReady = true
                 instance?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { isSpeaking = true }
@@ -162,6 +170,17 @@ fun AiAssistantScreen(
             }
         }
         instance
+    }
+
+    fun selectBestTtsLocale() {
+        try {
+            val result = tts.isLanguageAvailable(ttsLocale)
+            when {
+                result >= TextToSpeech.LANG_AVAILABLE -> tts.language = ttsLocale
+                tts.isLanguageAvailable(Locale.US) >= TextToSpeech.LANG_AVAILABLE -> tts.language = Locale.US
+                else -> tts.language = Locale.getDefault()
+            }
+        } catch (_: Exception) {}
     }
 
     DisposableEffect(tts) {
@@ -176,14 +195,14 @@ fun AiAssistantScreen(
 
     LaunchedEffect(ttsReady, ttsLocale) {
         if (ttsReady) {
-            try { tts.language = ttsLocale } catch (_: Exception) {}
+            selectBestTtsLocale()
         }
     }
 
     fun speakText(text: String) {
         if (!ttsEnabled || !ttsReady || text.isBlank()) return
         try {
-            tts.language = ttsLocale
+            selectBestTtsLocale()
             tts.speak(text.take(600), TextToSpeech.QUEUE_FLUSH, null, "tf_${System.currentTimeMillis()}")
         } catch (_: Exception) {
             isSpeaking = false
@@ -207,9 +226,50 @@ fun AiAssistantScreen(
         }
     }
 
+    fun buildSpeechIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocaleTag)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLocaleTag)
+        putExtra(RecognizerIntent.EXTRA_PROMPT, if (language.equals("Hindi", true)) "अपना कमांड बोलें..." else "Speak your RR REMINDER command...")
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+    }
+
+    val voiceDialogLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isListening = false
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+            voiceStatus = null
+            onSendCommand(spoken)
+        } else if (result.resultCode == android.app.Activity.RESULT_OK) {
+            voiceStatus = "Didn't catch that. Tap the mic to try again."
+        } else {
+            voiceStatus = null
+        }
+    }
+
+    fun launchSystemVoiceDialog() {
+        try {
+            isListening = true
+            voiceStatus = "Listening..."
+            voiceDialogLauncher.launch(buildSpeechIntent())
+        } catch (_: Exception) {
+            isListening = false
+            voiceStatus = "Voice input app is unavailable on this device. You can type commands below."
+        }
+    }
+
     val speechRecognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            SpeechRecognizer.createSpeechRecognizer(context)
+            try {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } catch (_: Exception) {
+                null
+            }
         } else null
     }
 
@@ -222,15 +282,23 @@ fun AiAssistantScreen(
             override fun onEndOfSpeech() { isListening = false }
             override fun onError(error: Int) {
                 isListening = false
-                voiceStatus = when (error) {
-                    SpeechRecognizer.ERROR_AUDIO -> "Audio recording error. Check your microphone."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required for voice commands."
+                when (error) {
+                    SpeechRecognizer.ERROR_CLIENT,
+                    SpeechRecognizer.ERROR_AUDIO,
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                    SpeechRecognizer.ERROR_SERVER,
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        // Fall back cleanly to Android's built-in voice recognition prompt
+                        launchSystemVoiceDialog()
+                    }
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "Network error during speech recognition. Try again or type below."
-                    SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that. Speak clearly or try typing below."
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Tap the mic to try again."
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy. Wait a moment."
-                    else -> "Voice recognition unavailable right now. Please type below."
+                        voiceStatus = "Network error during voice recognition. Tap mic again or type below."
+                    SpeechRecognizer.ERROR_NO_MATCH ->
+                        voiceStatus = "Didn't catch that. Speak clearly or tap mic to retry."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        voiceStatus = "No speech detected. Tap the mic to try again."
+                    else ->
+                        launchSystemVoiceDialog()
                 }
             }
             override fun onResults(results: Bundle?) {
@@ -249,28 +317,26 @@ fun AiAssistantScreen(
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        onDispose { speechRecognizer?.destroy() }
+        onDispose {
+            try {
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {}
+        }
     }
 
     fun beginListening() {
         stopSpeaking()
         if (speechRecognizer == null) {
-            voiceStatus = "Speech recognition is not available on this device. Please type below."
+            launchSystemVoiceDialog()
             return
-        }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocaleTag)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLocaleTag)
         }
         isListening = true
         voiceStatus = "Starting microphone..."
         try {
-            speechRecognizer.startListening(intent)
+            speechRecognizer.startListening(buildSpeechIntent())
         } catch (_: Exception) {
-            isListening = false
-            voiceStatus = "Could not start microphone. Please type below."
+            launchSystemVoiceDialog()
         }
     }
 

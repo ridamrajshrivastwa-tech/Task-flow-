@@ -15,7 +15,7 @@ import com.example.R
 
 object NotificationHelper {
     const val CHANNEL_REMINDERS = "taskflow_reminders"
-    const val CHANNEL_ALARMS = "taskflow_alarms"
+    const val CHANNEL_ALARMS = "taskflow_alarms_v2"
     const val CHANNEL_TIMERS = "taskflow_timers"
 
     fun ensureChannels(context: Context) {
@@ -45,14 +45,8 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_alarms_desc)
             enableVibration(true)
-            setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
+            // Silence the channel's built-in beep so our full looping alarm ringtone plays cleanly.
+            setSound(null, null)
         }
 
         val timerChannel = NotificationChannel(
@@ -199,13 +193,19 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val effectiveSoundKey = if (soundKey.isBlank() || soundKey.equals("default", ignoreCase = true)) {
+            "alarm"
+        } else {
+            soundKey
+        }
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ALARMS)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(label.ifBlank { "RR REMINDER Alarm" })
             .setContentText(if (smartWake) "Smart Wake-up • Tap to open or dismiss" else "Tap to open or dismiss")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setSound(CustomRingtoneHelper.uriForSoundKey(context, soundKey))
+            .setSound(null)
             .setAutoCancel(true)
             .setOngoing(true)
             .setContentIntent(contentPending)
@@ -220,10 +220,10 @@ object NotificationHelper {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.notify(40_000 + alarmId, builder.build())
 
-        // Play custom device audio file or chosen alarm sound directly in a loop until dismissed
+        // Play custom device audio file or chosen alarm ringtone directly in a loop until dismissed
         CustomRingtoneHelper.playAlertSound(
             context = context,
-            soundKey = soundKey,
+            soundKey = effectiveSoundKey,
             isAlarm = true,
             loop = true,
             rampVolume = smartWake

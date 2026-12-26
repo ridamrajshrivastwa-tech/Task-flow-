@@ -578,12 +578,14 @@ fun ProfileAndSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
                         "default" to "Default Notification",
+                        "alarm" to "Classic Alarm",
                         "gentle_dawn" to "Gentle Dawn",
                         "chime" to "Soft Chime",
                         "bell" to "Alarm Bell",
                         "ring" to "Classic Ring"
                     ).forEach { (k, label) ->
                         val selected = prefs.defaultSoundKey == k
+                        val previewAsAlarm = k in setOf("alarm", "bell", "ring", "gentle_dawn")
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -591,7 +593,7 @@ fun ProfileAndSettingsScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     onSetSoundKey(k)
-                                    CustomRingtoneHelper.playPreview(context, k, isAlarm = k == "bell")
+                                    CustomRingtoneHelper.playPreview(context, k, isAlarm = previewAsAlarm)
                                 }
                         ) {
                             Row(
@@ -601,7 +603,7 @@ fun ProfileAndSettingsScreen(
                             ) {
                                 Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                 IconButton(
-                                    onClick = { CustomRingtoneHelper.playPreview(context, k, isAlarm = k == "bell") }
+                                    onClick = { CustomRingtoneHelper.playPreview(context, k, isAlarm = previewAsAlarm) }
                                 ) {
                                     Icon(
                                         Icons.Rounded.PlayArrow,

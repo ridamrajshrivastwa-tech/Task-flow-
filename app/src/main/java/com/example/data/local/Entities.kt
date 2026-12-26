@@ -46,7 +46,7 @@ data class AlarmEntity(
     val hour: Int,
     val minute: Int,
     val repeatDaysCsv: String = "", // Calendar.SUNDAY=1 .. Calendar.SATURDAY=7
-    val soundKey: String = "default",
+    val soundKey: String = "alarm",
     val vibrateEnabled: Boolean = true,
     val snoozeMinutes: Int = 5,
     val isEnabled: Boolean = true,

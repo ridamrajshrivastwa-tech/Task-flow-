@@ -18,6 +18,7 @@ import com.example.data.local.TaskFlowDatabase
 import com.example.data.local.WorldClockEntity
 import com.example.notifications.CustomRingtoneHelper
 import com.example.util.TimeUtils
+import com.example.viewmodel.AiAssistantViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -78,28 +79,39 @@ class RrReminderCoreFeaturesTest {
     }
 
     @Test
-    fun allBuiltInAlertSounds_generateAudibleNonClippingPcm() {
-        val keys = listOf("default", "gentle_dawn", "chime", "bell", "ring")
-        val rmsMap = mutableMapOf<String, Double>()
+    fun allBuiltInAlarmRingtones_generateFullAudibleNonClippingPcm() {
+        val alarmKeys = listOf("default", "alarm", "gentle_dawn", "chime", "bell", "ring")
 
-        keys.forEach { key ->
-            val pcm = CustomRingtoneHelper.synthesizeAlertPcm(key, durationSeconds = 1.5)
-            assertTrue("Empty PCM for $key", pcm.isNotEmpty())
+        alarmKeys.forEach { key ->
+            val pcm = CustomRingtoneHelper.synthesizeAlertPcm(
+                soundKey = key,
+                durationSeconds = 3.6,
+                isAlarm = true
+            )
+            assertTrue("Expected multi-second ringtone PCM for $key", pcm.size > 22050 * 3)
             val maxPeak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
             val rms = sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
-            assertTrue("Expected audible peak for $key, got $maxPeak", maxPeak > 5_000)
-            assertTrue("Expected non-silent RMS for $key, got $rms", rms > 800.0)
+            assertTrue("Expected strong ringtone peak for $key, got $maxPeak", maxPeak > 10_000)
+            assertTrue("Expected audible ringtone RMS for $key, got $rms", rms > 1_200.0)
             assertTrue("Expected safe headroom without clipping for $key", maxPeak <= 32_000)
-            rmsMap[key] = rms
         }
 
-        // Verify labels & custom audio encoding still work cleanly
+        // Legacy "default" with isAlarm=true must produce the full "alarm" ringtone waveform
+        val legacyAlarm = CustomRingtoneHelper.synthesizeAlertPcm("default", durationSeconds = 3.6, isAlarm = true)
+        val classicAlarm = CustomRingtoneHelper.synthesizeAlertPcm("alarm", durationSeconds = 3.6, isAlarm = true)
+        assertTrue("Legacy default alarm should match classic alarm ringtone", legacyAlarm.contentEquals(classicAlarm))
+
+        // Notification ping mode remains distinct from alarm ringtone mode
+        val notifPing = CustomRingtoneHelper.synthesizeAlertPcm("default", durationSeconds = 1.6, isAlarm = false)
+        assertFalse(notifPing.contentEquals(classicAlarm.copyOf(notifPing.size)))
+
+        assertEquals("Classic Alarm", CustomRingtoneHelper.labelFor(app, "alarm"))
         assertEquals("Gentle Dawn", CustomRingtoneHelper.labelFor(app, "gentle_dawn"))
         assertEquals("Soft Chime", CustomRingtoneHelper.labelFor(app, "chime"))
         assertEquals("Alarm Bell", CustomRingtoneHelper.labelFor(app, "bell"))
         val custom = CustomRingtoneHelper.encodeCustomUri(Uri.parse("content://media/external/audio/media/99"))
         assertTrue(CustomRingtoneHelper.isCustomUri(custom))
-        assertFalse(CustomRingtoneHelper.isCustomUri("gentle_dawn"))
+        assertFalse(CustomRingtoneHelper.isCustomUri("alarm"))
     }
 
     @Test
@@ -108,14 +120,86 @@ class RrReminderCoreFeaturesTest {
         assertEquals(8, builtInTracks.size)
 
         builtInTracks.forEach { sound ->
-            val pcm = MeditationAudioPlayer.renderSampleChunk(sound, sampleCount = 8192)
-            assertEquals(8192, pcm.size)
+            val pcm = MeditationAudioPlayer.renderSampleChunk(sound, sampleCount = 22050 * 2)
+            assertEquals(22050 * 2, pcm.size)
             val maxPeak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
             val rms = sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
-            assertTrue("Expected audible signal for ${sound.key}, peak=$maxPeak", maxPeak > 500)
-            assertTrue("Expected non-zero RMS for ${sound.key}, rms=$rms", rms > 50.0)
+            assertTrue("Expected audible signal for ${sound.key}, peak=$maxPeak", maxPeak > 1_000)
+            assertTrue("Expected non-zero RMS for ${sound.key}, rms=$rms", rms > 150.0)
             assertTrue("Expected no clipping for ${sound.key}, peak=$maxPeak", maxPeak <= 32_000)
         }
+    }
+
+    @Test
+    fun birdsMeditationTrack_producesCleanAudibleChirpsEvenAfterTenSeconds() {
+        // Verify Birds uses proper phase accumulation over 10s (no ultrasonic collapse or silence)
+        val totalSamples = 22050 * 10
+        val pcm = MeditationAudioPlayer.renderSampleChunk(MeditationSound.BIRDS, sampleCount = totalSamples)
+        val firstTwoSeconds = pcm.sliceArray(0 until 22050 * 2)
+        val lastTwoSeconds = pcm.sliceArray(totalSamples - 22050 * 2 until totalSamples)
+
+        val peakStart = firstTwoSeconds.maxOf { kotlin.math.abs(it.toInt()) }
+        val peakEnd = lastTwoSeconds.maxOf { kotlin.math.abs(it.toInt()) }
+        val rmsStart = sqrt(firstTwoSeconds.map { it.toDouble() * it.toDouble() }.average())
+        val rmsEnd = sqrt(lastTwoSeconds.map { it.toDouble() * it.toDouble() }.average())
+
+        assertTrue("Expected loud, clear bird chirps in first 2s, peak=$peakStart", peakStart > 10_000)
+        assertTrue("Expected loud, clear bird chirps after 8s, peak=$peakEnd", peakEnd > 10_000)
+        assertTrue("Expected rich bird chirp RMS in first 2s, rms=$rmsStart", rmsStart > 1_000.0)
+        assertTrue("Expected rich bird chirp RMS after 8s, rms=$rmsEnd", rmsEnd > 1_000.0)
+    }
+
+    @Test
+    fun aiVoiceCommands_parseEnglishRelativeAndHinglishCommandsCorrectly() {
+        val baseUtc = Calendar.getInstance(TimeUtils.INDIA_TIME_ZONE).apply {
+            set(2026, Calendar.DECEMBER, 26, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = TimeUtils.formatDateKey(baseUtc)
+
+        assertEquals(
+            "Set alarm for 6:30 AM",
+            AiAssistantViewModel.stripWakePhrase("Hey Reminder, Set alarm for 6:30 AM")
+        )
+
+        val relRem = AiAssistantViewModel.parseOfflineCommand("Remind me in 15 minutes to drink water", today, baseUtc)
+        assertEquals("CREATE_REMINDER", relRem.actionType)
+        assertEquals(10, relRem.hour)
+        assertEquals(15, relRem.minute)
+
+        val alarm = AiAssistantViewModel.parseOfflineCommand("Set alarm for 6:30 AM morning walk", today, baseUtc)
+        assertEquals("CREATE_ALARM", alarm.actionType)
+        assertEquals(6, alarm.hour)
+        assertEquals(30, alarm.minute)
+
+        val hindiAlarm = AiAssistantViewModel.parseOfflineCommand("Subah 6 baje alarm laga do", today, baseUtc)
+        assertEquals("CREATE_ALARM", hindiAlarm.actionType)
+        assertEquals(6, hindiAlarm.hour)
+        assertEquals(0, hindiAlarm.minute)
+
+        val hindiEve = AiAssistantViewModel.parseOfflineCommand("Shaam 7 baje yaad dila do gym", today, baseUtc)
+        assertEquals("CREATE_REMINDER", hindiEve.actionType)
+        assertEquals(19, hindiEve.hour)
+
+        val cancelAlarm = AiAssistantViewModel.parseOfflineCommand("Cancel my 6 AM alarm", today, baseUtc)
+        assertEquals("CANCEL_ALARM", cancelAlarm.actionType)
+        assertTrue(cancelAlarm.requiresConfirmation)
+
+        val showNotes = AiAssistantViewModel.parseOfflineCommand("Show my notes", today, baseUtc)
+        assertEquals("SEARCH_NOTES", showNotes.actionType)
+
+        val completeTask = AiAssistantViewModel.parseOfflineCommand("Complete task buy milk", today, baseUtc)
+        assertEquals("COMPLETE_TASK", completeTask.actionType)
+
+        val timer = AiAssistantViewModel.parseOfflineCommand("Start a 10 minute timer", today, baseUtc)
+        assertEquals("START_TIMER", timer.actionType)
+        assertEquals(10, timer.durationMinutes)
+
+        val med = AiAssistantViewModel.parseOfflineCommand("Start meditation", today, baseUtc)
+        assertEquals("START_MEDITATION", med.actionType)
+
+        val weather = AiAssistantViewModel.parseOfflineCommand("What is the weather?", today, baseUtc)
+        assertEquals("SHOW_WEATHER", weather.actionType)
     }
 
     @Test
