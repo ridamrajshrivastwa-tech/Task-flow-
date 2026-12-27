@@ -151,7 +151,7 @@ fun ProfileAndSettingsScreen(
     val localAvatar = remember(context, avatarVersion) {
         localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
     }
-    val effectiveName = prefs.userName.ifBlank { "RR User" }
+    val effectiveName = prefs.userName.ifBlank { "Task Flow User" }
     val totalItems = (totalCompleted + totalPending).coerceAtLeast(0)
     val completionPct = if (totalItems > 0) (totalCompleted * 100) / totalItems else 0
 
@@ -215,7 +215,7 @@ fun ProfileAndSettingsScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Personalise RR REMINDER",
+                        text = "Personalise Task Flow",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -448,7 +448,7 @@ fun ProfileAndSettingsScreen(
                     SettingsDivider()
                     SettingsNavRow(
                         title = "All Apps & Features",
-                        subtitle = "Open every RR REMINDER tool",
+                        subtitle = "Open every Task Flow tool",
                         icon = Icons.Rounded.GridView,
                         accent = VioletAccent
                     ) { onNavigate(TaskFlowRoutes.TOOLS_HUB) }
@@ -471,7 +471,7 @@ fun ProfileAndSettingsScreen(
                     SettingsDivider()
                     SettingsSwitchRow(
                         title = "\"Hey Reminder\" Wake Phrase",
-                        subtitle = "Recognize wake phrase in RR AI voice commands",
+                        subtitle = "Recognize wake phrase in Task Flow AI voice commands",
                         icon = Icons.Rounded.AutoAwesome,
                         accent = ElectricBlue,
                         checked = prefs.heyReminderEnabled,
@@ -567,7 +567,7 @@ fun ProfileAndSettingsScreen(
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
-                    title = "About RR REMINDER",
+                    title = "About Task Flow",
                     subtitle = "Version 2.0 • Your Smart Life Assistant",
                     icon = Icons.Rounded.Info,
                     accent = RoyalBlue
@@ -894,7 +894,7 @@ fun ProfileAndSettingsScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Note: Android restricts always-on background microphone wake-word listening for privacy. \"Hey Reminder\" activates inside RR AI voice mode.",
+                        "Note: Android restricts always-on background microphone wake-word listening for privacy. \"Hey Reminder\" activates inside Task Flow AI voice mode.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -919,10 +919,10 @@ fun ProfileAndSettingsScreen(
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
             icon = { TaskFlowBrandMark(sizeDp = 52) },
-            title = { Text("RR REMINDER", fontWeight = FontWeight.Bold) },
+            title = { Text("Task Flow", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Your Smart Life Assistant\n\nVersion 2.0.0\nAll-in-one smart productivity & wellness suite with customizable My Day, Daily Productivity Score, Theme Studio, Alarms with Bedtime Schedule, History & Smart Wake, Meditation Sound Mixer & Real SFX, GPS Weather with Alerts, Reminders, Smart Tasks with Subtasks & History, Calendar, Notes with Voice Dictation, PDF Export & PIN Lock, World Clock with Analog Face & Diff Calculator, Multi-Timers, Stopwatch, Habit Tracker with Charts, Focus Room, Search, Home Screen Widgets, and Voice-enabled RR AI assistant.",
+                    "Your Smart Life Assistant\n\nVersion 2.0.0\nAll-in-one smart productivity & wellness suite with customizable My Day, Daily Productivity Score, Theme Studio, Alarms with Bedtime Schedule, History & Smart Wake, Meditation Sound Mixer & Real SFX, GPS Weather with Alerts, Reminders, Smart Tasks with Subtasks & History, Calendar, Notes with Voice Dictation, PDF Export & PIN Lock, World Clock with Analog Face & Diff Calculator, Multi-Timers, Stopwatch, Habit Tracker with Charts, Focus Room, Search, Home Screen Widgets, and Voice-enabled Task Flow AI assistant.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

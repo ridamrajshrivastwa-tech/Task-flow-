@@ -16,7 +16,7 @@
         android:paddingTop="3dp"
         android:paddingRight="10dp"
         android:paddingBottom="3dp"
-        android:text="RR REMINDER"
+        android:text="TASK FLOW"
         android:textColor="#FFFFFF"
         android:textSize="10sp"
         android:textStyle="bold" />

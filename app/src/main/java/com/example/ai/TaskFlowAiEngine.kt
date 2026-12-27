@@ -89,7 +89,7 @@ class TaskFlowAiEngine {
                     "WORLD_CLOCK_TIME",
                     "ANSWER"
                 ),
-                description = "The exact RR REMINDER action to execute"
+                description = "The exact Task Flow action to execute"
             ),
             "title" to Schema.string(description = "Short title for reminder, task, alarm label, note, or event"),
             "description" to Schema.string(description = "Optional extra details or note content"),
@@ -118,7 +118,7 @@ class TaskFlowAiEngine {
             .apply { timeZone = TimeUtils.INDIA_TIME_ZONE }
             .format(Date())
         return """
-            You are RR AI, a sharp, concise voice & text smart life assistant inside the RR REMINDER Android app.
+            You are Task Flow AI, a sharp, concise voice & text smart life assistant inside the Task Flow Android app.
             Current India Standard Time (IST, Asia/Kolkata): $now.
             Understand English and Hindi/Hinglish commands naturally (and ignore optional wake phrase "Hey Reminder").
             Convert the user's command into the exact structured action JSON:

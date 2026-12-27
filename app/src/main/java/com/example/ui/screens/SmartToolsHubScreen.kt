@@ -119,7 +119,7 @@ fun AppsHubScreen(
                 tiles = listOf(
                     AppLauncherTile("meditation", "Meditation", TaskFlowRoutes.MEDITATION, Icons.Rounded.Spa, Color(0xFFEC4899), Color(0xFF6EE7B7)),
                     AppLauncherTile("weather", "Weather", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, Color(0xFF38BDF8), Color(0xFFBAE6FD)),
-                    AppLauncherTile("assistant", "RR AI", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF3B82F6), Color(0xFFA78BFA)),
+                    AppLauncherTile("assistant", "Task AI", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF3B82F6), Color(0xFFA78BFA)),
                     AppLauncherTile("profile", "Profile", TaskFlowRoutes.PROFILE, Icons.Rounded.Person, Color(0xFF14B8A6), Color(0xFF67E8F9))
                 )
             )
@@ -151,7 +151,7 @@ fun AppsHubScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "All RR REMINDER tools in one place",
+                    text = "All Task Flow tools in one place",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

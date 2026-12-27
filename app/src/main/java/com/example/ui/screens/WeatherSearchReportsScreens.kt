@@ -729,7 +729,7 @@ fun SmartSearchScreen(
     val matchedEvents = if (typeFilter == "ALL" || typeFilter == "EVENTS") allEvents else emptyList()
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SubScreenTopBar(title = "Smart Search", subtitle = "Find anything across RR REMINDER", onBack = onBack)
+        SubScreenTopBar(title = "Smart Search", subtitle = "Find anything across Task Flow", onBack = onBack)
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             OutlinedTextField(
                 value = query,

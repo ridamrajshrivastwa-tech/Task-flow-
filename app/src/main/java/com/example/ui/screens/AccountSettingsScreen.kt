@@ -97,7 +97,7 @@ fun AccountSettingsScreen(
     val localAvatar = remember(context, avatarVersion) {
         localAvatarFile(context).takeIf { it.exists() && it.length() > 0L }
     }
-    val displayName = prefs.userName.ifBlank { "RR User" }
+    val displayName = prefs.userName.ifBlank { "Task Flow User" }
 
     var showEditName by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }

@@ -97,8 +97,8 @@ fun TaskFlowBrandMark(sizeDp: Int = 40, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.primary
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_rr_logo),
-            contentDescription = "RR REMINDER logo",
+            painter = painterResource(id = R.drawable.ic_taskflow_logo_1798343204785),
+            contentDescription = "Task Flow logo",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )

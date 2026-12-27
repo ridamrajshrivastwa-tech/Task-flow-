@@ -76,7 +76,7 @@ object RrWidgetUpdater {
                             "Next: ${r.title} (${TimeUtils.formatShortDateTime(r.triggerAtMillis)})"
                         }
                         pendingTasks.isNotEmpty() -> "Task: ${pendingTasks.first().title}"
-                        else -> "All caught up! Tap to open RR REMINDER."
+                        else -> "All caught up! Tap to open Task Flow."
                     }
                     val views = RemoteViews(appContext.packageName, R.layout.widget_agenda).apply {
                         setTextViewText(R.id.widget_agenda_reminders_count, "${pendingReminders.size} Reminders")

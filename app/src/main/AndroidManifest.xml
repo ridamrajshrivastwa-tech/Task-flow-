@@ -72,7 +72,7 @@
         <receiver
             android:name=".widgets.ClockAlarmWidgetProvider"
             android:exported="true"
-            android:label="RR Clock &amp; Alarm">
+            android:label="Task Flow Clock &amp; Alarm">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -84,7 +84,7 @@
         <receiver
             android:name=".widgets.AgendaWidgetProvider"
             android:exported="true"
-            android:label="RR Reminders &amp; Tasks">
+            android:label="Task Flow Reminders &amp; Tasks">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -96,7 +96,7 @@
         <receiver
             android:name=".widgets.WeatherQuickWidgetProvider"
             android:exported="true"
-            android:label="RR Weather &amp; Quick">
+            android:label="Task Flow Weather &amp; Quick">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

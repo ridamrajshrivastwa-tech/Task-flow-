@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "RR REMINDER"
+rootProject.name = "Task Flow"
 
 include(":app")

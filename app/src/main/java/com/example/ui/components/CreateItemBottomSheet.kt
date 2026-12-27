@@ -167,7 +167,7 @@ fun QuickAddMenuSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Quick Create", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Choose what to add to RR REMINDER", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Choose what to add to Task Flow", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 QuickAddTile("Reminder", "Smart alerts", Icons.Rounded.NotificationsActive, ElectricBlue, Modifier.weight(1f)) { onPick(CreateType.REMINDER) }

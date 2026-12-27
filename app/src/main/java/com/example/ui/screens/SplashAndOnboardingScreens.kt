@@ -145,7 +145,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(22.dp))
             Text(
-                text = "RR REMINDER",
+                text = "TASK FLOW",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
@@ -232,7 +232,7 @@ fun OnboardingScreen(
                 TaskFlowBrandMark(sizeDp = 34)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "RR REMINDER",
+                    "Task Flow",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground

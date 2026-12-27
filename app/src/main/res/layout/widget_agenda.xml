@@ -31,7 +31,7 @@
             android:paddingTop="2dp"
             android:paddingRight="8dp"
             android:paddingBottom="2dp"
-            android:text="RR"
+            android:text="TF"
             android:textColor="#FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
@@ -79,7 +79,7 @@
         android:layout_marginTop="8dp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:text="All caught up! Tap to open RR REMINDER."
+        android:text="All caught up! Tap to open Task Flow."
         android:textColor="#E0E7FF"
         android:textSize="12sp" />
 </LinearLayout>

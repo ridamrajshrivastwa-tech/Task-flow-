@@ -97,8 +97,8 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val displayTitle = if (hidePreview) "RR REMINDER" else title
-        val displayBody = if (hidePreview) "Open RR REMINDER to view details" else body.ifBlank {
+        val displayTitle = if (hidePreview) "Task Flow" else title
+        val displayBody = if (hidePreview) "Open Task Flow to view details" else body.ifBlank {
             "Ringtone: ${CustomRingtoneHelper.displayTitle(soundKey, isAlarm = false)}"
         }
 
@@ -132,7 +132,7 @@ object NotificationHelper {
         val ringingIntent = Intent(context, AlarmRingingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(AlarmRingingActivity.EXTRA_ALARM_ID, alarmId)
-            putExtra(AlarmRingingActivity.EXTRA_LABEL, label.ifBlank { "RR REMINDER Alarm" })
+            putExtra(AlarmRingingActivity.EXTRA_LABEL, label.ifBlank { "Task Flow Alarm" })
             putExtra(AlarmRingingActivity.EXTRA_SNOOZE_MIN, snoozeMinutes)
             putExtra(AlarmRingingActivity.EXTRA_SOUND_KEY, soundKey)
             putExtra(AlarmRingingActivity.EXTRA_SMART_WAKE, smartWake)
@@ -171,7 +171,7 @@ object NotificationHelper {
         val soundTitle = CustomRingtoneHelper.displayTitle(soundKey, isAlarm = true)
         val builder = NotificationCompat.Builder(context, CHANNEL_ALARMS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(label.ifBlank { "RR REMINDER Alarm" })
+            .setContentTitle(label.ifBlank { "Task Flow Alarm" })
             .setContentText(if (smartWake) "Smart Wake • $soundTitle" else "Ringing: $soundTitle")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

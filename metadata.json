@@ -1,5 +1,5 @@
 {
-  "name": "RR REMINDER",
+  "name": "Task Flow",
   "description": "Your Smart Life Assistant — AI-powered reminders, smart wake-up alarms, custom meditation sound mixer, tasks, calendar, focus room, notes, live weather, habits, world clock, Theme Studio, and widgets.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -132,7 +132,7 @@ val ALL_TASKFLOW_TOOLS = listOf(
     ToolShortcut("alarm", "Alarms", "Wake-up & vibrate", TaskFlowRoutes.ALARMS, Icons.Rounded.Alarm, Color(0xFFEC4899), "Essentials"),
     ToolShortcut("calendar", "Calendar", "Events & dates", TaskFlowRoutes.CALENDAR, Icons.Rounded.CalendarMonth, Color(0xFF6366F1), "Essentials"),
     ToolShortcut("notes", "Notes", "PIN lock & summary", TaskFlowRoutes.NOTES, Icons.Rounded.EditNote, Color(0xFF7C3AED), "Essentials"),
-    ToolShortcut("assistant", "RR AI", "Smart life assistant", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF4F46E5), "Smart"),
+    ToolShortcut("assistant", "Task AI", "Smart life assistant", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF4F46E5), "Smart"),
     ToolShortcut("timer", "Timer", "Custom countdown", TaskFlowRoutes.TIMER_STOPWATCH, Icons.Rounded.Timer, Color(0xFF0EA5E9), "Time & Focus"),
     ToolShortcut("stopwatch", "Stopwatch", "Lap recording", TaskFlowRoutes.STOPWATCH, Icons.Rounded.AvTimer, Color(0xFF14B8A6), "Time & Focus"),
     ToolShortcut("world_clock", "World Clock", "Global time zones", TaskFlowRoutes.WORLD_CLOCK, Icons.Rounded.Public, Color(0xFF6366F1), "Time & Focus"),
@@ -267,7 +267,7 @@ fun HomeDashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "RR REMINDER",
+                            text = "TASK FLOW",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -444,7 +444,7 @@ fun HomeDashboardScreen(
                         modifier = Modifier.weight(1f).testTag("shortcut_meditation")
                     )
                     MyDayShortcutPill(
-                        label = "RR AI",
+                        label = "Task AI",
                         sub = "Ask anything",
                         icon = Icons.Rounded.AutoAwesome,
                         tint = BrandCyan,

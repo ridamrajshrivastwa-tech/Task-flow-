@@ -77,7 +77,7 @@ class AlarmRingingActivity : ComponentActivity() {
         configureLockScreen()
 
         val alarmId = intent.getIntExtra(EXTRA_ALARM_ID, 0)
-        val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { "RR REMINDER Alarm" }
+        val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { "Task Flow Alarm" }
         val snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE_MIN, 5).coerceAtLeast(1)
         val soundKey = intent.getStringExtra(EXTRA_SOUND_KEY).orEmpty()
         val smartWake = intent.getBooleanExtra(EXTRA_SMART_WAKE, false)
@@ -155,7 +155,7 @@ class AlarmRingingActivity : ComponentActivity() {
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
                             ) {
                                 Text(
-                                    text = "RR REMINDER",
+                                    text = "TASK FLOW",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)

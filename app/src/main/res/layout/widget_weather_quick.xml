@@ -75,7 +75,7 @@
             android:gravity="center"
             android:paddingTop="7dp"
             android:paddingBottom="7dp"
-            android:text="RR AI"
+            android:text="AI"
             android:textColor="#FFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />

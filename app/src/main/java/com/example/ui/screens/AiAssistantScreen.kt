@@ -219,7 +219,7 @@ fun AiAssistantScreen(
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocaleTag)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLocaleTag)
-        putExtra(RecognizerIntent.EXTRA_PROMPT, if (language.equals("Hindi", true)) "अपना कमांड बोलें..." else "Speak your RR REMINDER command...")
+        putExtra(RecognizerIntent.EXTRA_PROMPT, if (language.equals("Hindi", true)) "अपना कमांड बोलें..." else "Speak your Task Flow command...")
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
     }
 
@@ -418,7 +418,7 @@ fun AiAssistantScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("RR AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Task Flow AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
@@ -454,7 +454,7 @@ fun AiAssistantScreen(
                         Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (voiceReplyEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                                contentDescription = if (voiceReplyEnabled) "Mute RR AI voice replies" else "Unmute RR AI voice replies",
+                                contentDescription = if (voiceReplyEnabled) "Mute Task Flow AI voice replies" else "Unmute Task Flow AI voice replies",
                                 tint = if (voiceReplyEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -658,7 +658,7 @@ fun AiAssistantScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("RR AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text("Task Flow AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                         Surface(
                                             onClick = { speakOut(msg.text, userTriggered = true) },
                                             shape = CircleShape,

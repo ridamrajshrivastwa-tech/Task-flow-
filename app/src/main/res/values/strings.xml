@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RR REMINDER</string>
+    <string name="app_name">Task Flow</string>
     <string name="app_tagline">Your Smart Life Assistant</string>
     <string name="nav_home">Home</string>
     <string name="nav_calendar">Calendar</string>
@@ -12,7 +12,7 @@
     <string name="channel_alarms_desc">High-priority wake-up alarms with custom ringtones, Smart Wake, and vibration</string>
     <string name="channel_timers_name">Timers &amp; Focus</string>
     <string name="channel_timers_desc">Countdown timer, focus room, and meditation audio alerts</string>
-    <string name="widget_clock_desc">Live digital clock and next alarm from RR REMINDER</string>
-    <string name="widget_agenda_desc">Upcoming reminders and today\'s tasks from RR REMINDER</string>
+    <string name="widget_clock_desc">Live digital clock and next alarm from Task Flow</string>
+    <string name="widget_agenda_desc">Upcoming reminders and today\'s tasks from Task Flow</string>
     <string name="widget_weather_desc">Weather snapshot and quick note/timer shortcuts</string>
 </resources>

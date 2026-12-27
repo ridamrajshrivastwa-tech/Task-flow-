@@ -15,7 +15,7 @@ class TaskFlowAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val type = intent.getStringExtra(TaskFlowScheduler.EXTRA_TYPE) ?: return
         val id = intent.getIntExtra(TaskFlowScheduler.EXTRA_ID, 0)
-        val title = intent.getStringExtra(TaskFlowScheduler.EXTRA_TITLE) ?: "RR REMINDER"
+        val title = intent.getStringExtra(TaskFlowScheduler.EXTRA_TITLE) ?: "Task Flow"
         val body = intent.getStringExtra(TaskFlowScheduler.EXTRA_BODY) ?: ""
         val vibrate = intent.getBooleanExtra(TaskFlowScheduler.EXTRA_VIBRATE, true)
         val snoozeMin = intent.getIntExtra(TaskFlowScheduler.EXTRA_SNOOZE_MIN, 5)

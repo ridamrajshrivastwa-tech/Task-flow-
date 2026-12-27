@@ -142,7 +142,7 @@ fun ThemeStudioScreen(
         )
     }
     val presets = listOf(
-        ThemePresetOption("BLUE_PURPLE", "Blue & Purple", "Flagship RR look", Color(0xFF2563EB), Color(0xFF7C3AED)),
+        ThemePresetOption("BLUE_PURPLE", "Blue & Purple", "Flagship Task Flow look", Color(0xFF2563EB), Color(0xFF7C3AED)),
         ThemePresetOption("LIGHT", "Light", "Clean bright canvas", Color(0xFFFFFFFF), Color(0xFF6366F1)),
         ThemePresetOption("DARK", "Dark", "Deep indigo night", Color(0xFF0F172A), Color(0xFF7C3AED)),
         ThemePresetOption("BLACK_BLUE", "Black & Blue", "OLED midnight blue", Color(0xFF030712), Color(0xFF2563EB)),
@@ -178,7 +178,7 @@ fun ThemeStudioScreen(
         topBar = {
             SubScreenTopBar(
                 title = "Theme Studio",
-                subtitle = "Customize RR REMINDER appearance",
+                subtitle = "Customize Task Flow appearance",
                 onBack = onBack
             )
         }
@@ -204,7 +204,7 @@ fun ThemeStudioScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "RR REMINDER",
+                                    text = "Task Flow",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White

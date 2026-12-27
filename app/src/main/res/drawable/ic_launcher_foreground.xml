@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_taskflow_mark"
+        android:drawable="@drawable/ic_taskflow_logo_1798343204785"
         android:gravity="center" />
 </layer-list>
