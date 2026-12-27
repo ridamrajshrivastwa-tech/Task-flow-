@@ -58,7 +58,11 @@ data class UserPreferences(
     val defaultAlarmSoundKey: String = "alarm_seven_am_breakthrough",
     val defaultTimerSoundKey: String = "reminder_rapid_beep",
     val defaultTimerMinutes: Int = 20,
-    val multiTimersJson: String = "[]"
+    val multiTimersJson: String = "[]",
+    val appLockEnabled: Boolean = false,
+    val appLockPinHash: String = "",
+    val appLockTimeoutSeconds: Int = 30,
+    val appLockHideRecents: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -105,6 +109,10 @@ class UserPreferencesRepository(private val context: Context) {
         val DEFAULT_TIMER_SOUND = stringPreferencesKey("default_timer_sound_key")
         val DEFAULT_TIMER_MIN = intPreferencesKey("default_timer_minutes")
         val MULTI_TIMERS = stringPreferencesKey("multi_timers_json")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val APP_LOCK_TIMEOUT_SEC = intPreferencesKey("app_lock_timeout_sec")
+        val APP_LOCK_HIDE_RECENTS = booleanPreferencesKey("app_lock_hide_recents")
     }
 
     val preferences: Flow<UserPreferences> = context.taskFlowDataStore.data.map { prefs ->
@@ -151,7 +159,11 @@ class UserPreferencesRepository(private val context: Context) {
             defaultAlarmSoundKey = prefs[Keys.DEFAULT_ALARM_SOUND] ?: "alarm_seven_am_breakthrough",
             defaultTimerSoundKey = prefs[Keys.DEFAULT_TIMER_SOUND] ?: "reminder_rapid_beep",
             defaultTimerMinutes = prefs[Keys.DEFAULT_TIMER_MIN] ?: 20,
-            multiTimersJson = prefs[Keys.MULTI_TIMERS] ?: "[]"
+            multiTimersJson = prefs[Keys.MULTI_TIMERS] ?: "[]",
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH] ?: "",
+            appLockTimeoutSeconds = prefs[Keys.APP_LOCK_TIMEOUT_SEC] ?: 30,
+            appLockHideRecents = prefs[Keys.APP_LOCK_HIDE_RECENTS] ?: true
         )
     }
 
@@ -342,6 +354,22 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setMultiTimersJson(json: String) {
         context.taskFlowDataStore.edit { it[Keys.MULTI_TIMERS] = json }
+    }
+
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.taskFlowDataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setAppLockPinHash(pinHash: String) {
+        context.taskFlowDataStore.edit { it[Keys.APP_LOCK_PIN_HASH] = pinHash }
+    }
+
+    suspend fun setAppLockTimeoutSeconds(seconds: Int) {
+        context.taskFlowDataStore.edit { it[Keys.APP_LOCK_TIMEOUT_SEC] = seconds.coerceAtLeast(0) }
+    }
+
+    suspend fun setAppLockHideRecents(hide: Boolean) {
+        context.taskFlowDataStore.edit { it[Keys.APP_LOCK_HIDE_RECENTS] = hide }
     }
 
     suspend fun appendAlarmHistoryEvent(alarmId: Int, label: String, event: String) {

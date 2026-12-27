@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
@@ -87,6 +88,7 @@ import com.example.data.local.UserPreferences
 import com.example.data.local.WorldClockEntity
 import com.example.ui.components.AccentBadge
 import com.example.ui.components.AnimatedProgressRing
+import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.PriorityPill
 import com.example.ui.components.StyledCard
@@ -164,7 +166,9 @@ fun HomeDashboardScreen(
     focusSessions: List<FocusSessionEntity> = emptyList(),
     notes: List<NoteEntity> = emptyList(),
     worldClocks: List<WorldClockEntity> = emptyList(),
-    onQuickAdd: ((String) -> Unit)? = null
+    onQuickAdd: ((String) -> Unit)? = null,
+    appLockEnabled: Boolean = false,
+    onLockNow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val themeCfg = LocalRrThemeConfig.current
@@ -282,17 +286,19 @@ fun HomeDashboardScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        IconButton(
-                            onClick = { onNavigate(TaskFlowRoutes.SEARCH) },
-                            modifier = Modifier.testTag("home_search_button")
+                    if (appLockEnabled && onLockNow != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Smart Search", tint = MaterialTheme.colorScheme.primary)
+                            IconButton(
+                                onClick = onLockNow,
+                                modifier = Modifier.testTag("home_lock_now_button")
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = "Lock app now", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                     Surface(
@@ -312,34 +318,31 @@ fun HomeDashboardScreen(
             }
         }
 
-        // My Day Header + Customize Link
+        // Active Plan Header + Count Badge
         item {
+            val activePlanCount = activeAlarms.size +
+                pendingReminders.size +
+                pendingTasks.size +
+                todayEvents.size +
+                (if (habits.isNotEmpty()) 1 else 0) +
+                (if (hasRunningTimer) 1 else 0) +
+                (if (hasRunningStopwatch) 1 else 0) +
+                (if (hasRunningFocus) 1 else 0)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "My Day",
+                    text = "Active Plan",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Surface(
-                    onClick = { onNavigate(TaskFlowRoutes.THEME_STUDIO) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                    modifier = Modifier.height(34.dp).testTag("my_day_customize_chip")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                        Text("Customize", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                AccentBadge(
+                    text = if (activePlanCount > 0) "$activePlanCount active" else "Clear today",
+                    tint = if (activePlanCount > 0) MaterialTheme.colorScheme.primary else MintGreen
+                )
             }
         }
 
@@ -420,127 +423,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Quick Shortcuts Row (Focus, Meditation, RR AI)
-        if (show("SHORTCUTS")) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MyDayShortcutPill(
-                        label = "Focus Room",
-                        sub = "${focusTodayMinutes}m today",
-                        icon = Icons.Rounded.SelfImprovement,
-                        tint = BrandBlue,
-                        onClick = { onNavigate(TaskFlowRoutes.FOCUS) },
-                        modifier = Modifier.weight(1f).testTag("shortcut_focus")
-                    )
-                    MyDayShortcutPill(
-                        label = "Meditation",
-                        sub = "Breathing",
-                        icon = Icons.Rounded.Spa,
-                        tint = BrandPurple,
-                        onClick = { onNavigate(TaskFlowRoutes.MEDITATION) },
-                        modifier = Modifier.weight(1f).testTag("shortcut_meditation")
-                    )
-                    MyDayShortcutPill(
-                        label = "Task AI",
-                        sub = "Ask anything",
-                        icon = Icons.Rounded.AutoAwesome,
-                        tint = BrandCyan,
-                        onClick = { onNavigate(TaskFlowRoutes.ASSISTANT) },
-                        modifier = Modifier.weight(1f).testTag("shortcut_ai")
-                    )
-                }
-            }
-        }
-
-        // 2. Live Weather Card
-        if (show("WEATHER")) {
-            item {
-                StyledCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_weather_card"),
-                    onClick = { onNavigate(TaskFlowRoutes.WEATHER) }
-                ) {
-                    when (weatherState) {
-                        is WeatherUiState.Success -> {
-                            val s = weatherState.snapshot
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.surface,
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                            )
-                                        )
-                                    )
-                                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(SkyBlue.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = weatherIconForCode(s.weatherCode, s.isDay),
-                                        contentDescription = s.conditionLabel,
-                                        tint = ElectricBlue,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(s.cityName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(s.conditionLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.height(5.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        WeatherMiniMeta(Icons.Rounded.Thermostat, "Feels ${s.feelsLikeC}°")
-                                        WeatherMiniMeta(Icons.Rounded.WaterDrop, "${s.humidityPercent}%")
-                                        WeatherMiniMeta(Icons.Rounded.Air, "${s.windKmh} km/h")
-                                    }
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("${s.tempC}°C", fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = MaterialTheme.colorScheme.primary)
-                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open weather", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                        is WeatherUiState.Loading -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = SkyBlue)
-                                Text("Loading weather for ${prefs.selectedWeatherCity}...", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        is WeatherUiState.Error -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Icon(Icons.Rounded.Cloud, contentDescription = null, tint = SkyBlue)
-                                    Text("${prefs.selectedWeatherCity} • Tap to retry weather", style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open weather")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Daily Productivity Score Ring & Quick-Add Chips
+        // Daily Productivity Score Ring (summary only — no app launcher icons on Home)
         item {
             val score = remember(tasks, reminders, habitsDoneToday, habits.size, focusTodayMinutes, prefs.dailyFocusTargetMinutes) {
                 BrahmastraAnalytics.computeProductivityScore(
@@ -560,87 +443,28 @@ fun HomeDashboardScreen(
                 else -> BrandPurple
             }
             StyledCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedProgressRing(
-                            progress = (score / 100f).coerceIn(0f, 1f),
-                            size = 64.dp,
-                            strokeWidth = 7.dp,
-                            activeColor = scoreTint,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text("$score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scoreTint)
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Daily Productivity Score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${tasks.count { it.isCompleted }}/${tasks.size} tasks • ${reminders.count { it.isCompleted }}/${reminders.size} reminders • ${focusTodayMinutes}m focus",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            Triple("TASK", "Task", MintGreen),
-                            Triple("NOTE", "Note", BrandPurple),
-                            Triple("ALARM", "Alarm", BlossomPink),
-                            Triple("REMINDER", "Reminder", ElectricBlue),
-                            Triple("HABIT", "Habit", Color(0xFFF59E0B))
-                        ).forEach { (key, label, color) ->
-                            Surface(
-                                onClick = {
-                                    if (key == "HABIT") onNavigate(TaskFlowRoutes.HABITS)
-                                    else if (onQuickAdd != null) onQuickAdd(key)
-                                    else onNavigate(
-                                        when (key) {
-                                            "TASK" -> TaskFlowRoutes.TASKS
-                                            "NOTE" -> TaskFlowRoutes.NOTES
-                                            "ALARM" -> TaskFlowRoutes.ALARMS
-                                            else -> TaskFlowRoutes.REMINDERS
-                                        }
-                                    )
-                                },
-                                shape = CircleShape,
-                                color = color.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, color.copy(alpha = 0.3f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-                                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // World Clock Preview Strip
-        if (worldClocks.isNotEmpty()) {
-            item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    worldClocks.take(5).forEach { clock ->
-                        val info = TimeUtils.worldClockInfo(clock.timeZoneId, nowMillis, use24h)
-                        StyledCard(onClick = { onNavigate(TaskFlowRoutes.WORLD_CLOCK) }) {
-                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                Text(clock.city, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Text(info.timeText, fontFamily = MonoFontFamily, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Text(info.offsetLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                    AnimatedProgressRing(
+                        progress = (score / 100f).coerceIn(0f, 1f),
+                        size = 64.dp,
+                        strokeWidth = 7.dp,
+                        activeColor = scoreTint,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text("$score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scoreTint)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Daily Productivity Score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${tasks.count { it.isCompleted }}/${tasks.size} tasks • ${reminders.count { it.isCompleted }}/${reminders.size} reminders • ${focusTodayMinutes}m focus",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
                     }
                 }
             }
@@ -819,79 +643,22 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Recent Notes Preview Card
-        if (notes.isNotEmpty()) {
+        val hasAnyActivePlan = hasRunningTimer ||
+            hasRunningStopwatch ||
+            hasRunningFocus ||
+            (show("ALARMS") && activeAlarms.isNotEmpty()) ||
+            (show("REMINDERS") && pendingReminders.isNotEmpty()) ||
+            (show("TASKS") && pendingTasks.isNotEmpty()) ||
+            (show("EVENTS") && todayEvents.isNotEmpty()) ||
+            (show("HABITS") && habits.isNotEmpty())
+
+        if (!hasAnyActivePlan) {
             item {
-                val recentNotes = remember(notes) { notes.sortedByDescending { it.updatedAtMillis }.take(2) }
-                StyledCard(modifier = Modifier.fillMaxWidth(), onClick = { onNavigate(TaskFlowRoutes.NOTES) }) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = BrandPurple, modifier = Modifier.size(20.dp))
-                                Text("Recent Notes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            }
-                            Text("View all", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                        }
-                        recentNotes.forEach { n ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    n.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                AccentBadge(n.category, BrandPurple)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 15-Item All Features Grid
-        item {
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "All Features",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                EmptyStateCard(
+                    icon = Icons.Rounded.CheckCircle,
+                    title = "No Active Plans Right Now",
+                    subtitle = "Your schedule is clear! Tap + below to add a reminder, task, event, or alarm, or open the Apps tab for all tools."
                 )
-                AccentBadge("${ALL_TASKFLOW_TOOLS.size} tools", MaterialTheme.colorScheme.primary)
-            }
-        }
-
-        val gridRows = ALL_TASKFLOW_TOOLS.chunked(3)
-        items(gridRows.size, key = { "grid_row_$it" }) { idx ->
-            val rowItems = gridRows[idx]
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                rowItems.forEach { tool ->
-                    FeatureGridTile(
-                        tool = tool,
-                        softIcon = themeCfg.iconStyle == "SOFT",
-                        onClick = { onNavigate(tool.route) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

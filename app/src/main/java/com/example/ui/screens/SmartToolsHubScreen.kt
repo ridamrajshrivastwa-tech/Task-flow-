@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -86,11 +87,12 @@ fun AppsHubScreen(
     pendingRemindersCount: Int = 0,
     pendingTasksCount: Int = 0,
     activeAlarmsCount: Int = 0,
+    appLockEnabled: Boolean = false,
     onOpenTool: (String) -> Unit,
     showBackButton: Boolean = false,
     onBack: () -> Unit = {}
 ) {
-    val sections = remember(pendingRemindersCount, pendingTasksCount, activeAlarmsCount) {
+    val sections = remember(pendingRemindersCount, pendingTasksCount, activeAlarmsCount, appLockEnabled) {
         listOf(
             AppSection(
                 heading = "Daily Essentials",
@@ -120,6 +122,7 @@ fun AppsHubScreen(
                     AppLauncherTile("meditation", "Meditation", TaskFlowRoutes.MEDITATION, Icons.Rounded.Spa, Color(0xFFEC4899), Color(0xFF6EE7B7)),
                     AppLauncherTile("weather", "Weather", TaskFlowRoutes.WEATHER, Icons.Rounded.Cloud, Color(0xFF38BDF8), Color(0xFFBAE6FD)),
                     AppLauncherTile("assistant", "Task AI", TaskFlowRoutes.ASSISTANT, Icons.Rounded.AutoAwesome, Color(0xFF3B82F6), Color(0xFFA78BFA)),
+                    AppLauncherTile("app_lock", "App Lock", TaskFlowRoutes.APP_LOCK, Icons.Rounded.Lock, Color(0xFF059669), Color(0xFF34D399), if (appLockEnabled) "ON" else null),
                     AppLauncherTile("profile", "Profile", TaskFlowRoutes.PROFILE, Icons.Rounded.Person, Color(0xFF14B8A6), Color(0xFF67E8F9))
                 )
             )

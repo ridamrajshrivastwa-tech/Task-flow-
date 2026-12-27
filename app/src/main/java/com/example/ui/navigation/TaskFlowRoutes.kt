@@ -21,4 +21,5 @@ object TaskFlowRoutes {
     const val SEARCH = "search"
     const val THEME_STUDIO = "theme_studio"
     const val ACCOUNT_SETTINGS = "account_settings"
+    const val APP_LOCK = "app_lock"
 }

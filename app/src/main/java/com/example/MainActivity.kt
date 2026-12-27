@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,13 +14,19 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -42,6 +49,8 @@ import com.example.ui.navigation.TaskFlowRoutes
 import com.example.ui.screens.AccountSettingsScreen
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AlarmsScreen
+import com.example.ui.screens.AppLockGateOverlay
+import com.example.ui.screens.AppLockSettingsScreen
 import com.example.ui.screens.AppsHubScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.FocusModeScreen
@@ -67,6 +76,7 @@ import com.example.viewmodel.AiAssistantViewModel
 import com.example.viewmodel.TaskFlowViewModel
 import com.example.viewmodel.WeatherViewModel
 import com.example.widgets.EXTRA_WIDGET_ROUTE
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +105,52 @@ class MainActivity : ComponentActivity() {
 
             val initialWidgetRoute = remember { intent?.getStringExtra(EXTRA_WIDGET_ROUTE) }
 
+            val appLockActive = prefs.appLockEnabled && prefs.appLockPinHash.isNotBlank()
+            var initialLockCheckDone by rememberSaveable { mutableStateOf(false) }
+            var isAppLocked by rememberSaveable { mutableStateOf(false) }
+            var backgroundedAtMs by rememberSaveable { mutableLongStateOf(0L) }
+
+            LaunchedEffect(Unit) {
+                if (!initialLockCheckDone) {
+                    val savedPrefs = mainVm.preferencesRepo.preferences.first()
+                    if (savedPrefs.appLockEnabled && savedPrefs.appLockPinHash.isNotBlank()) {
+                        isAppLocked = true
+                    }
+                    initialLockCheckDone = true
+                }
+            }
+
+            LaunchedEffect(appLockActive, prefs.appLockHideRecents) {
+                if (appLockActive && prefs.appLockHideRecents) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, appLockActive, prefs.appLockTimeoutSeconds) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_STOP -> {
+                            backgroundedAtMs = System.currentTimeMillis()
+                        }
+                        Lifecycle.Event.ON_START -> {
+                            if (appLockActive && backgroundedAtMs > 0L) {
+                                val elapsedMs = System.currentTimeMillis() - backgroundedAtMs
+                                if (elapsedMs >= prefs.appLockTimeoutSeconds * 1000L) {
+                                    isAppLocked = true
+                                }
+                            }
+                            backgroundedAtMs = 0L
+                        }
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
             val isDark = isTaskFlowDark(prefs.themeMode)
             TaskFlowTheme(
                 themeMode = prefs.themeMode,
@@ -114,22 +170,38 @@ class MainActivity : ComponentActivity() {
                     isDark = isDark,
                     fallbackColor = if (isDark) MidnightCanvas else CloudBackground
                 ) {
-                    Crossfade(
-                        targetState = when {
-                            !splashDone -> "SPLASH"
-                            !prefs.hasCompletedOnboarding -> "ONBOARDING"
-                            else -> "MAIN"
-                        },
-                        label = "rootStage"
-                    ) { stage ->
-                        when (stage) {
-                            "SPLASH" -> SplashScreen(onFinished = { splashDone = true })
-                            "ONBOARDING" -> OnboardingScreen(onComplete = { name -> mainVm.completeOnboarding(name) })
-                            else -> TaskFlowAppHost(
-                                mainVm = mainVm,
-                                weatherVm = weatherVm,
-                                aiVm = aiVm,
-                                initialRoute = initialWidgetRoute
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Crossfade(
+                            targetState = when {
+                                !splashDone -> "SPLASH"
+                                !prefs.hasCompletedOnboarding -> "ONBOARDING"
+                                else -> "MAIN"
+                            },
+                            label = "rootStage"
+                        ) { stage ->
+                            when (stage) {
+                                "SPLASH" -> SplashScreen(onFinished = { splashDone = true })
+                                "ONBOARDING" -> OnboardingScreen(onComplete = { name -> mainVm.completeOnboarding(name) })
+                                else -> TaskFlowAppHost(
+                                    mainVm = mainVm,
+                                    weatherVm = weatherVm,
+                                    aiVm = aiVm,
+                                    initialRoute = initialWidgetRoute,
+                                    appLockEnabled = appLockActive,
+                                    onLockNow = {
+                                        if (appLockActive) {
+                                            isAppLocked = true
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (splashDone && appLockActive && isAppLocked) {
+                            AppLockGateOverlay(
+                                storedPinHash = prefs.appLockPinHash,
+                                onUnlocked = { isAppLocked = false },
+                                onMoveToBackground = { moveTaskToBack(true) }
                             )
                         }
                     }
@@ -144,7 +216,9 @@ private fun TaskFlowAppHost(
     mainVm: TaskFlowViewModel,
     weatherVm: WeatherViewModel,
     aiVm: AiAssistantViewModel,
-    initialRoute: String? = null
+    initialRoute: String? = null,
+    appLockEnabled: Boolean = false,
+    onLockNow: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -182,6 +256,7 @@ private fun TaskFlowAppHost(
     val topLevelRoutes = remember {
         setOf(
             TaskFlowRoutes.HOME,
+            TaskFlowRoutes.APPS,
             TaskFlowRoutes.CALENDAR,
             TaskFlowRoutes.ASSISTANT,
             TaskFlowRoutes.PROFILE
@@ -255,7 +330,9 @@ private fun TaskFlowAppHost(
                             "REMINDER" -> CreateType.REMINDER
                             else -> null
                         }
-                    }
+                    },
+                    appLockEnabled = appLockEnabled,
+                    onLockNow = onLockNow
                 )
             }
             composable(TaskFlowRoutes.APPS) {
@@ -263,6 +340,7 @@ private fun TaskFlowAppHost(
                     pendingRemindersCount = reminders.count { !it.isCompleted },
                     pendingTasksCount = tasks.count { !it.isCompleted },
                     activeAlarmsCount = alarms.count { it.isEnabled },
+                    appLockEnabled = appLockEnabled,
                     onOpenTool = { route ->
                         if (route in topLevelRoutes) navigateTopLevel(route)
                         else navController.navigate(route)
@@ -334,6 +412,7 @@ private fun TaskFlowAppHost(
                     pendingRemindersCount = reminders.count { !it.isCompleted },
                     pendingTasksCount = tasks.count { !it.isCompleted },
                     activeAlarmsCount = alarms.count { it.isEnabled },
+                    appLockEnabled = appLockEnabled,
                     onOpenTool = { route ->
                         if (route in topLevelRoutes) navigateTopLevel(route)
                         else navController.navigate(route)
@@ -571,6 +650,17 @@ private fun TaskFlowAppHost(
                     prefs = prefs,
                     onSetUserName = mainVm::setUserName,
                     onClearLocalData = { mainVm.clearLocalDataBeforeSignOut() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(TaskFlowRoutes.APP_LOCK) {
+                AppLockSettingsScreen(
+                    prefs = prefs,
+                    onSetAppLockEnabled = mainVm::setAppLockEnabled,
+                    onSetAppLockPinHash = mainVm::setAppLockPinHash,
+                    onSetAppLockTimeoutSeconds = mainVm::setAppLockTimeoutSeconds,
+                    onSetAppLockHideRecents = mainVm::setAppLockHideRecents,
+                    onLockNow = onLockNow,
                     onBack = { navController.popBackStack() }
                 )
             }

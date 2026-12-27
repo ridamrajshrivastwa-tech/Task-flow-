@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
@@ -542,6 +543,18 @@ fun ProfileAndSettingsScreen(
             Spacer(Modifier.height(8.dp))
             StyledCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
+                    val lockOn = prefs.appLockEnabled && prefs.appLockPinHash.isNotBlank()
+                    SettingsNavRow(
+                        title = "App Lock",
+                        subtitle = if (lockOn) {
+                            "ON • Auto-lock ${com.example.util.AppLockHelper.timeoutLabel(prefs.appLockTimeoutSeconds)}"
+                        } else {
+                            "OFF • Set a 4-digit PIN for privacy"
+                        },
+                        icon = Icons.Rounded.Lock,
+                        accent = if (lockOn) SuccessEmerald else ElectricBlue
+                    ) { onNavigate(TaskFlowRoutes.APP_LOCK) }
+                    SettingsDivider()
                     SettingsSwitchRow(
                         title = "Privacy Mode",
                         subtitle = "Hide reminder text on lock screen",

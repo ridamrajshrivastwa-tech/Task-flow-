@@ -279,7 +279,16 @@ fun TaskFlowBottomBar(
                     inactiveIcon = Icons.Outlined.Home,
                     tag = "nav_home",
                     onClick = { onNavigate(TaskFlowRoutes.HOME) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.96f)
+                )
+                BottomNavTab(
+                    label = "Apps",
+                    selected = currentRoute == TaskFlowRoutes.APPS,
+                    activeIcon = Icons.Rounded.GridView,
+                    inactiveIcon = Icons.Outlined.GridView,
+                    tag = "nav_apps",
+                    onClick = { onNavigate(TaskFlowRoutes.APPS) },
+                    modifier = Modifier.weight(0.96f)
                 )
                 BottomNavTab(
                     label = "Calendar",
@@ -288,25 +297,25 @@ fun TaskFlowBottomBar(
                     inactiveIcon = Icons.Outlined.CalendarMonth,
                     tag = "nav_calendar",
                     onClick = { onNavigate(TaskFlowRoutes.CALENDAR) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.16f)
                 )
                 // Raised gradient Add (+) button
                 Box(
                     modifier = Modifier
-                        .weight(0.95f)
+                        .weight(0.92f)
                         .minimumInteractiveComponentSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(46.dp)
                             .shadow(
                                 8.dp,
-                                RoundedCornerShape(17.dp),
+                                RoundedCornerShape(16.dp),
                                 ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                                 spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                             )
-                            .clip(RoundedCornerShape(17.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(Brush.linearGradient(colors = heroColors))
                             .clickable(onClick = onAddClick)
                             .testTag("nav_add_button"),
@@ -316,7 +325,7 @@ fun TaskFlowBottomBar(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Create new item",
                             tint = Color.White,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
@@ -327,7 +336,7 @@ fun TaskFlowBottomBar(
                     inactiveIcon = Icons.Outlined.AutoAwesome,
                     tag = "nav_assistant",
                     onClick = { onNavigate(TaskFlowRoutes.ASSISTANT) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.82f)
                 )
                 BottomNavTab(
                     label = "Profile",
@@ -336,7 +345,7 @@ fun TaskFlowBottomBar(
                     inactiveIcon = Icons.Outlined.Person,
                     tag = "nav_profile",
                     onClick = { onNavigate(TaskFlowRoutes.PROFILE) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.04f)
                 )
             }
         }
@@ -394,7 +403,8 @@ private fun BottomNavTab(
             color = tint,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Clip
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

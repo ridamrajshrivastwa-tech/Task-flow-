@@ -641,6 +641,18 @@ class TaskFlowViewModel(application: Application) : AndroidViewModel(application
     fun setHeyReminderEnabled(enabled: Boolean) = viewModelScope.launch {
         preferencesRepo.setHeyReminderEnabled(enabled)
     }
+    fun setAppLockEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepo.setAppLockEnabled(enabled)
+    }
+    fun setAppLockPinHash(pinHash: String) = viewModelScope.launch {
+        preferencesRepo.setAppLockPinHash(pinHash)
+    }
+    fun setAppLockTimeoutSeconds(seconds: Int) = viewModelScope.launch {
+        preferencesRepo.setAppLockTimeoutSeconds(seconds)
+    }
+    fun setAppLockHideRecents(hide: Boolean) = viewModelScope.launch {
+        preferencesRepo.setAppLockHideRecents(hide)
+    }
     fun saveAlarmWithSmartWake(item: AlarmEntity, smartWake: Boolean) = viewModelScope.launch {
         val savedId = repository.saveAlarm(item)
         preferencesRepo.setSmartWakeAlarm(savedId, smartWake)
